@@ -32,6 +32,8 @@ video{width:100%;height:auto;display:block}
 #toast{position:absolute;left:8px;right:8px;top:8px;display:flex;gap:10px;align-items:center;padding:6px;background:#000d;border:2px solid var(--gold);border-radius:10px;line-height:1.3}
 #toast img{flex:none;width:52px;height:auto;border-radius:4px}#toast span{flex:1}#toast b{display:block}#toast button{flex:none;min-height:40px;padding:0 10px;font-size:14px}
 #sess{margin:8px 0 0;text-align:center}
+#ring{position:absolute;width:60px;height:60px;margin:-30px 0 0 -30px;border:2px solid var(--gold);border-radius:50%;pointer-events:none}
+#ctl input[type=range]{flex:1;accent-color:var(--gold);min-height:44px}#ctl .lab{margin:4px 0}
 #dbg{display:flex;gap:10px;align-items:center;margin:8px 0;font-size:13px;color:var(--soft)}
 #dbg canvas{width:45%;height:auto;border:1px solid var(--line);border-radius:4px}
 summary{color:var(--soft);font-size:13px;cursor:pointer;min-height:32px}
@@ -68,7 +70,11 @@ table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;
   <section id="scan">
     <div class="bar"><label for="box">Ranger dans</label><select id="box"></select></div>
     <p id="msg" role="status">Chargement…</p>
-    <div id="cam"><video id="v" playsinline muted autoplay></video><div id="guide"><div id="band"></div></div><div id="toast" role="status" hidden></div></div>
+    <div id="cam"><video id="v" playsinline muted autoplay></video><div id="guide"><div id="band"></div></div><div id="toast" role="status" hidden></div><div id="ring" hidden></div></div>
+    <div id="ctl"></div>
+    <label for="manC" class="note" style="display:block">Reflets, carte illisible ? Tape son matricule :</label>
+    <form id="man" class="bar" style="margin-top:0"><input id="manC" type="search" placeholder="ex. LOB-FR001" autocapitalize="characters" autocomplete="off" spellcheck="false" enterkeyhint="search"><button>Chercher</button></form>
+    <small id="manM" role="status"></small>
     <p id="sess"></p>
     <details><summary>Ce que l'appli lit sur la carte</summary><div id="dbg"><canvas id="cv" width="10" height="10" aria-label="Zone lue par l'appli"></canvas><span id="read">Lu : —</span></div></details>
   </section>
@@ -170,7 +176,7 @@ const loadCard=id=>once('c'+id%512,()=>getJ('c/'+id%512+'.json')).then(b=>b[id])
 // rectangle de la carte (cadre blanc) dans l'image de la caméra, en pixels ; carte 59 × 86 mm
 function cardRect(w,h){let gw=.8*w,gh=gw*86/59;if(gh>.92*h){gh=.92*h;gw=gh*59/86}return{x:(w-gw)/2,y:(h-gh)/2,w:gw,h:gh}}
 function place(){const w=v.videoWidth,h=v.videoHeight;if(!w)return;const g=cardRect(w,h),s=$('guide').style;
-  $('cam').style.maxWidth=Math.max(220,Math.round((innerHeight-250)*w/h))+'px'; // toute l'image tient à l'écran, sans faire défiler
+  $('cam').style.maxWidth=Math.max(220,Math.round((innerHeight-250-52*$('ctl').querySelectorAll('.lab').length)*w/h))+'px'; // toute l'image et ses curseurs tiennent à l'écran, sans faire défiler
   s.left=100*g.x/w+'%';s.top=100*g.y/h+'%';s.width=100*g.w/w+'%';s.height=100*g.h/h+'%'}
 
 // ---------- reconnaissance de l'illustration : même calcul que hashdb.py, à garder identique ----------
@@ -243,7 +249,7 @@ console.assert(nearCode('LOBFR001',[['LOB-EN001']])[1]==='LOB-FR001'&&nearCode('
 
 async function tick(){
   const src=window.__testFrame||(v.videoWidth?v:null); // __testFrame : image fixe pour les essais sans caméra
-  if(busy||paused||tab!=='scan'||!worker||!IDX||!src)return;
+  if(busy||paused||tab!=='scan'||!worker||!IDX||!src||document.activeElement===$('manC'))return; // pas de fenêtre pendant qu'on tape un matricule
   busy=true;
   try{
     const W=src.videoWidth||src.width,H=src.videoHeight||src.height,g=cardRect(W,H);
@@ -317,6 +323,14 @@ ${codes.length>1?'<label class="lab">Extension<select id="aS"></select></label><
   A.onclose=()=>{paused=false;lockSeen=Date.now()}; // aussi quand on ferme avec Retour / Échap
   if(!A.open)A.showModal();
 }
+// carte que la caméra n'arrive pas à lire (reflets) : on tape son matricule, puis même fenêtre de choix (extension, rareté, état, langue)
+$('man').onsubmit=async ev=>{ev.preventDefault();
+  const t=$('manC').value.toUpperCase().replace(/[^A-Z0-9-]/g,'');if(!t)return;
+  if(!IDX)return $('manM').textContent='Chargement en cours, réessaie dans un instant.';
+  // sans tiret (LOBFR001) : on essaie chaque coupure possible, seuls les vrais sets répondent
+  const hit=await findKey(t.includes('-')?t:[2,3,4,5,6].map(i=>t.slice(0,i)+'-'+t.slice(i)).join(' ')).catch(()=>null);
+  if(!hit)return $('manM').textContent='« '+t+' » introuvable : vérifie le matricule (sous l\'illustration, à droite).';
+  $('manM').textContent='';$('manC').value='';$('manC').blur();await found(hit[1],hit[2])};
 let toastT,lastAdd=null;
 function add([n,s,r,lo,hi,id],e,l){
   let it=list.find(x=>same(x,{s,r,e,b:cur,l}));
@@ -482,11 +496,31 @@ async function camOn(){
   try{
     const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
     if(tab!=='scan'||v.srcObject)return s.getTracks().forEach(t=>t.stop()); // on a changé d'onglet entre-temps
-    v.srcObject=s;await v.play();place();
+    v.srcObject=s;await v.play();camCtl(s);place();
     say('Place la carte dans le cadre blanc : l\'illustration et le code (cadre jaune) sont analysés.');
   }catch(e){say('Caméra indisponible ('+(e&&e.message||e)+'). Ouvre cette page en https sur ton téléphone et autorise la caméra.')}
 }
-function camOff(){if(v.srcObject){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null}} // pas de caméra allumée pour rien
+// mise au point : toucher l'image la fait sur ce point ; curseurs « Mise au point » et « Zoom » si le téléphone les propose
+// (Android/Chrome le plus souvent ; l'iPhone ne laisse pas la page régler la mise au point -> seulement le conseil de distance)
+let TR=null,CAP={};
+const setC=c=>TR&&TR.applyConstraints({advanced:[c]}).catch(()=>{});
+function camCtl(s){
+  TR=s.getVideoTracks()[0];CAP=TR&&TR.getCapabilities?TR.getCapabilities():{};
+  const fm=CAP.focusMode||[],st=TR&&TR.getSettings?TR.getSettings():{};
+  if(fm.includes('continuous'))setC({focusMode:'continuous'});
+  const sl=(k,lab,x='')=>{const c=CAP[k];if(!c||!(c.max>c.min))return'';
+    return`<div class="lab"><span>${lab}</span><input type="range" aria-label="${lab}" data-k="${k}" min="${c.min}" max="${c.max}" step="${c.step||(c.max-c.min)/100}" value="${st[k]??c.min}">${x}</div>`};
+  $('ctl').innerHTML=sl('focusDistance','Mise au point',fm.includes('continuous')?'<button data-auto aria-label="Mise au point automatique">Auto</button>':'')+sl('zoom','Zoom')
+    +`<small style="display:block">Image floue ? ${fm.length?'Touche la carte sur l\'image pour faire la mise au point, ou é':'É'}loigne un peu le téléphone (15 cm environ)${CAP.zoom?' et zoome':''}.</small>`;
+}
+$('ctl').oninput=e=>{const k=e.target.dataset.k;if(k)setC(k==='zoom'?{zoom:+e.target.value}:{focusMode:'manual',focusDistance:+e.target.value})};
+$('ctl').onclick=e=>{if(e.target.closest('[data-auto]'))setC({focusMode:'continuous'})};
+let ringT;
+$('cam').onclick=e=>{const fm=CAP.focusMode||[];if(e.target.closest('#toast')||!TR||!fm.length)return;
+  const r=v.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+  setC({pointsOfInterest:[{x,y}],focusMode:fm.includes('single-shot')?'single-shot':'continuous'});
+  const g=$('ring');g.style.left=100*x+'%';g.style.top=100*y+'%';g.hidden=false;clearTimeout(ringT);ringT=setTimeout(()=>{g.hidden=true},800)};
+function camOff(){TR=null;if(v.srcObject){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null}} // pas de caméra allumée pour rien
 function show(t){
   tab=t;$('scan').hidden=t!=='scan';$('coll').hidden=t!=='coll';
   for(const b of $('tabs').children)b.dataset.t===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
