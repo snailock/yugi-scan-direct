@@ -39,7 +39,9 @@ set2exp = {}
 for sn, names in sets.items():
     votes = collections.Counter(e for n in names for e in has.get(n, ()))
     if votes:
-        e, j = max(((e, k / len(names | set(exp[e]))) for e, k in votes.items()), key=lambda x: x[1])
+        # à égalité parfaite (une série et ses rééditions ont les mêmes cartes) : l'extension la plus ancienne chez Cardmarket,
+        # celle des tirages européens. Sans cette règle le choix changeait d'un lancement à l'autre, et les prix avec.
+        e, j = max(((e, k / len(names | set(exp[e]))) for e, k in votes.items()), key=lambda x: (x[1], -x[0]))
         if j >= 0.5:
             set2exp[sn] = e
 
