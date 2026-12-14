@@ -3,10 +3,11 @@
   python history.py fetch <cache>       télécharge une archive TCGCSV par semaine depuis 2024-02-08 (+ la plus récente)
                                         et la liste des produits Yu-Gi-Oh ; ne retélécharge pas ce qui est déjà là
   python -I history.py build <cache>    (re)construit p/ à partir de ces archives et de ../prices.json
+  python history.py add                 relevé hebdomadaire : ajoute à p/ les prix Cardmarket de ../prices.json (tâche GitHub)
 
 Deux séries par édition (code + rareté), alignées sur les dates de p/_dates.json :
   - indice tiré des prix TCGplayer en dollars (marché américain, voir clean) : ne sert qu'à ESTIMER l'évolution passée ;
-  - euros Cardmarket : les vrais prix, un point ajouté à chaque reconstruction (les anciens points sont repris de p/).
+  - euros Cardmarket : les vrais prix, un point par relevé (add) ; une reconstruction (build) reprend ceux déjà dans p/.
 Valeurs en centimes. Format : {"CODE|Rareté": [début $, [$…], début €, [€…]]} ; p/_dates.json : {"d": dates, "r": première date en vrais prix, "p": séries}.
 <cache> doit être un dossier hors du projet : ce sont des fichiers téléchargés, on ne lance rien depuis là.
 """
@@ -160,25 +161,28 @@ def build(cache):
     files = sorted(glob.glob(cache + "/a/prices-*.ppmd.7z"))
     with Pool(4, init, (set(pid_of.values()),)) as pool:
         days = dict(pool.imap_unordered(read_archive, files))
-    dates = sorted(days)
-    print(len(dates), "dates, de", dates[0], "à", dates[-1], flush=True)
+    # vrais prix Cardmarket déjà relevés dans p/ : {clé: {date: centimes}}. Ils ne se retrouvent nulle part ailleurs : on les garde tous.
+    old, real_dates, pdir = {}, [], os.path.join(HERE, "p")
+    if os.path.exists(pdir + "/_dates.json"):
+        idx = json.load(open(pdir + "/_dates.json", encoding="utf-8"))
+        od, real_dates = idx["d"], idx["d"][idx["r"]:]
+        for f in glob.glob(pdir + "/*.json"):
+            if not f.endswith("_dates.json"):
+                for k, v in json.load(open(f, encoding="utf-8")).items():
+                    old[k] = {od[v[2] + i]: x for i, x in enumerate(v[3])}
+    # dates : les archives américaines jusqu'au premier vrai relevé (à plus de 3 jours, pour rester à un point par semaine), puis les relevés
+    cut = str(datetime.date.fromisoformat(real_dates[0]) - datetime.timedelta(3)) if real_dates else "9999"
+    dates = sorted(d for d in days if d < cut) + real_dates
+    print(len(dates), "dates, de", dates[0], "à", dates[-1], "dont", len(real_dates) or 1, "en vrais prix", flush=True)
     # par produit : la variante (Unlimited, 1st Edition…) la plus souvent cotée, suivie sur toute la période
     best = {}
     for pid in set(pid_of.values()):
         count = {}
         for d in dates:
-            for sub in days[d].get(pid, {}):
+            for sub in days.get(d, {}).get(pid, {}):
                 count[sub] = count.get(sub, 0) + 1
         if count:
             best[pid] = max(count, key=lambda s: (count[s], s == "Unlimited"))
-    # anciens vrais prix Cardmarket déjà enregistrés dans p/ : {clé: {date: centimes}}
-    old, pdir = {}, os.path.join(HERE, "p")
-    if os.path.exists(pdir + "/_dates.json"):
-        od = json.load(open(pdir + "/_dates.json", encoding="utf-8"))["d"]
-        for f in glob.glob(pdir + "/*.json"):
-            if not f.endswith("_dates.json"):
-                for k, v in json.load(open(f, encoding="utf-8")).items():
-                    old[k] = {od[v[2] + i]: x for i, x in enumerate(v[3])}
     shutil.rmtree(pdir, ignore_errors=True); os.makedirs(pdir)
     sets, with_usd = {}, 0
     for c in ours["c"]:
@@ -190,7 +194,7 @@ def build(cache):
             usd, start, last = [], 0, None
             if pid in best:
                 for i, d in enumerate(dates):
-                    v = days[d].get(pid, {}).get(best[pid])
+                    v = days.get(d, {}).get(pid, {}).get(best[pid])
                     if v is None and last is None:
                         continue
                     if last is None:
@@ -199,20 +203,66 @@ def build(cache):
                     usd.append(round(last * 100))
                 usd = clean(usd)
                 with_usd += 1
-            eur = dict(old.get(key, {})); eur[dates[-1]] = round(p[2] * 100)
-            known = sorted(d for d in eur if d in dates)
-            cs, cv, last = dates.index(known[0]), [], None
-            for d in dates[cs:]:
-                last = eur.get(d, last); cv.append(last)
-            sets.setdefault(p[0].split("-")[0].upper(), {})[key] = [start, usd, cs, cv]
-    for prefix, data in sets.items():  # .json et .json.gz, comme d/ : la page prend le .gz quand elle sait le décompresser
-        raw = json.dumps(data, separators=(",", ":")).encode("utf-8")
-        open(f"{pdir}/{prefix}.json", "wb").write(raw)
-        open(f"{pdir}/{prefix}.json.gz", "wb").write(gzip.compress(raw, 9))
+            eur = old.pop(key, None) or {dates[-1]: round(p[2] * 100)}  # jamais relevée : son prix d'aujourd'hui, à la dernière date
+            sets.setdefault(p[0].split("-")[0].upper(), {})[key] = [start, usd, *real_serie(eur, dates)]
+    for key, eur in old.items():  # éditions relevées autrefois et sans prix aujourd'hui : leurs relevés restent
+        sets.setdefault(key.split("-")[0].upper(), {})[key] = [0, [], *real_serie(eur, dates)]
+    write_p(pdir, sets, dates)
+    print(len(sets), "séries,", sum(map(len, sets.values())), "éditions dont", with_usd, "avec historique -> p/")
+
+
+def real_serie(eur, dates):
+    """{date: centimes} -> (indice de la première date relevée, [centimes à chaque date depuis]) ; date sans relevé : le précédent"""
+    cs, cv, last = dates.index(min(eur)), [], None
+    for d in dates[cs:]:
+        last = eur.get(d, last); cv.append(last)
+    return cs, cv
+
+
+def write_p(pdir, sets, dates):  # du texte simple : le site le compresse lui-même, et git n'enregistre que les différences
+    for prefix, data in sets.items():
+        json.dump(data, open(f"{pdir}/{prefix}.json", "w", encoding="utf-8"), separators=(",", ":"))
     real = min(v[2] for data in sets.values() for v in data.values())  # première date avec de vrais prix Cardmarket
     json.dump({"d": dates, "r": real, "p": sorted(sets)}, open(pdir + "/_dates.json", "w", encoding="utf-8"), separators=(",", ":"))
-    size = sum(os.path.getsize(f) for f in glob.glob(pdir + "/*.gz"))
-    print(len(sets), "séries,", sum(map(len, sets.values())), "éditions dont", with_usd, "avec historique,", round(size / 1e6, 1), "Mo compressés -> p/")
+
+
+# ---------- relevé hebdomadaire : un vrai prix Cardmarket de plus par édition ----------
+def extend(dates, sets, new, day):
+    """Ajoute le relevé du jour `day` ; new = {série: {clé: centimes}}. Modifie dates et sets ; -> (éditions connues, retrouvées)."""
+    gap = (datetime.date.fromisoformat(day) - datetime.date.fromisoformat(dates[-1])).days
+    assert gap >= 0, f"relevé du {day} plus ancien que le dernier ({dates[-1]})"
+    if gap < 4:
+        dates[-1] = day  # relancé dans la même semaine : il remplace le dernier relevé au lieu de s'y ajouter
+    else:
+        dates.append(day)
+    n, seen, hit = len(dates), 0, 0
+    for prefix in set(sets) | set(new):
+        data, now = sets.setdefault(prefix, {}), new.get(prefix, {})
+        for key, v in data.items():
+            e = v[3]; e += [e[-1]] * (n - v[2] - len(e))  # pas de prix cette fois : on garde le précédent
+            seen += 1
+            if key in now:
+                e[-1] = now[key]; hit += 1
+        for key, cents in now.items():
+            if key not in data:
+                data[key] = [0, [], n - 1, [cents]]  # nouvelle carte : son histoire commence aujourd'hui
+    return seen, hit
+
+
+def add():  # python history.py add   (après build_prices.py ; c'est ce que lance la tâche GitHub chaque semaine)
+    ours = json.load(open(os.path.join(HERE, "..", "prices.json"), encoding="utf-8"))
+    pdir = os.path.join(HERE, "p")
+    idx = json.load(open(pdir + "/_dates.json", encoding="utf-8"))
+    sets = {p: json.load(open(f"{pdir}/{p}.json", encoding="utf-8")) for p in idx["p"]}
+    new = {}
+    for c in ours["c"]:
+        for p in c[3]:
+            if p[2] and "-" in p[0]:
+                new.setdefault(p[0].split("-")[0].upper(), {})[p[0] + "|" + ours["r"][p[1]]] = round(p[2] * 100)
+    seen, hit = extend(idx["d"], sets, new, ours["d"])
+    assert hit > 0.9 * seen, f"relevé anormal : {hit} éditions retrouvées sur {seen}"  # on n'écrit rien d'un relevé à moitié vide
+    write_p(pdir, sets, idx["d"])
+    print("relevé du", ours["d"], ":", hit, "éditions retrouvées sur", seen, "|", len(idx["d"]) - idx["r"], "relevés de vrais prix,", len(idx["d"]), "dates")
 
 
 def check():  # python history.py check
@@ -222,8 +272,15 @@ def check():  # python history.py check
     assert got == {("LOB-EN001", "Ultra Rare"): 10, ("LOB-E002", "Short Print"): 11}, got  # code exact ; code sans région + « Short Print » = commune
     assert how["aucun"] == 0  # l'édition sans prix Cardmarket n'est pas comptée
     assert clean([100, 100, 99999, 100, 100, 100, 1, 1, 1, 1, 1]) == [125] * 6 + [37] * 5  # le pic isolé disparaît, la chute est bornée à ÷8 (12 + 25)
+    dates, sets = ["2026-12-01", "2026-12-08"], {"LOB": {"A|R": [0, [100, 110], 1, [500]]}}
+    extend(dates, sets, {"LOB": {"A|R": 520, "B|C": 30}}, "2026-12-15")  # une semaine après : un point de plus, une nouvelle carte
+    assert dates[-1] == "2026-12-15" and sets["LOB"] == {"A|R": [0, [100, 110], 1, [500, 520]], "B|C": [0, [], 2, [30]]}, sets
+    extend(dates, sets, {"LOB": {"A|R": 530}}, "2026-12-16")  # le lendemain : remplace le dernier relevé
+    extend(dates, sets, {}, "2026-12-23")  # semaine sans prix : on garde les précédents
+    assert dates == ["2026-12-01", "2026-12-08", "2026-12-16", "2026-12-23"] and sets["LOB"] == {"A|R": [0, [100, 110], 1, [500, 530, 530]], "B|C": [0, [], 2, [30, 30]]}, sets
+    assert real_serie({"2026-12-08": 5, "2026-12-23": 7}, dates) == (1, [5, 5, 7])
     print("ok")
 
 
 if __name__ == "__main__":
-    {"fetch": fetch, "build": build, "check": lambda *_: check()}[sys.argv[1]](*sys.argv[2:3])
+    {"fetch": fetch, "build": build, "add": add, "check": check}[sys.argv[1]](*sys.argv[2:3])

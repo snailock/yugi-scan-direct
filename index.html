@@ -155,9 +155,7 @@ function fillBox(){
 $('box').onchange=e=>{if(e.target.value!=='+')cur=e.target.value;else cur=newBox()||cur;localStorage.setItem('ygo-box',cur);fillBox()};
 
 // données découpées en petits fichiers chargés à la demande
-const GZ=typeof DecompressionStream!=='undefined';
-const getJ=async p=>{const r=await fetch(p+(GZ?'.gz':''));if(!r.ok)throw new Error(p+' : '+r.status);
-  return GZ?new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json():r.json()};
+const getJ=async p=>{const r=await fetch(p);if(!r.ok)throw new Error(p+' : '+r.status);return r.json()}; // le site compresse lui-même ces fichiers
 const cache=new Map,once=(k,f)=>cache.get(k)||cache.set(k,f().catch(e=>{cache.delete(k);throw e})).get(k);
 const loadSet=p=>once('d'+p,()=>getJ('d/'+p+'.json'));                               // {clé: [[nom, code, rareté, prix bas, prix haut, id carte]]}
 const loadCard=id=>once('c'+id%512,()=>getJ('c/'+id%512+'.json')).then(b=>b[id]);    // [nom, [[code, rareté, prix bas, prix haut]]]
@@ -318,7 +316,7 @@ $('toast').onclick=e=>{const it=lastAdd;if(!e.target.closest('button')||!it)retu
 let DATES=null,REAL=0,PSETS=null;const H=new Map; // REAL : première date où les vrais prix Cardmarket ont été enregistrés ; avant, estimation
 const setOf=it=>it.s.split('-')[0].toUpperCase(),hist=it=>(H.get(setOf(it))||{})[it.s+'|'+it.r];
 async function loadHistory(){
-  if(!DATES){const j=await (await fetch('p/_dates.json')).json();REAL=j.r;PSETS=new Set(j.p);DATES=j.d}
+  if(!DATES){const j=await getJ('p/_dates.json');REAL=j.r;PSETS=new Set(j.p);DATES=j.d}
   // ponytail: une série qui échoue (coupure réseau) reste sans historique jusqu'au rechargement de la page
   await Promise.all([...new Set(list.map(setOf))].filter(p=>PSETS.has(p)&&!H.has(p)).map(p=>getJ('p/'+p+'.json').then(d=>H.set(p,d),()=>H.set(p,{}))));
   let ch=false; // les prix de la collection suivent le dernier relevé, pas celui du jour du scan
@@ -479,7 +477,7 @@ v.onloadedmetadata=place;addEventListener('resize',place);
 async function init(){
   save();
   say('Chargement de la liste des sets…');
-  const ix=await (await fetch('d/_index.json')).json();IDX=new Set(ix.p);DAY=ix.d;
+  const ix=await getJ('d/_index.json');IDX=new Set(ix.p);DAY=ix.d;
   // empreintes des illustrations (500 Ko) : chargées en arrière-plan, en attendant le scan marche avec le code seul
   fetch('h.bin').then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>{HDB=new Uint32Array(b)}).catch(()=>{});
   say('Chargement de la lecture de texte…');

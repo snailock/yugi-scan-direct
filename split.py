@@ -1,7 +1,7 @@
 """Découpe ../prices.json en petits fichiers par préfixe de set (d/LOB.json, d/RA01.json…) pour le scan en direct :
 la page ne télécharge que les sets des cartes qu'elle voit. Relancer après build_prices.py :  python split.py
 """
-import json, re, gzip, os, shutil, collections
+import json, re, os, shutil, collections
 
 P = json.load(open(os.path.join(os.path.dirname(__file__), "..", "prices.json"), encoding="utf-8"))
 
@@ -24,7 +24,6 @@ os.makedirs(out)
 for prefix, keys in sets.items():
     raw = json.dumps(keys, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     open(os.path.join(out, prefix + ".json"), "wb").write(raw)
-    open(os.path.join(out, prefix + ".json.gz"), "wb").write(gzip.compress(raw, 9))
 # cartes par paquets (c/0.json … c/511.json) : identifiant -> [nom, [[code, rareté, prix bas, prix haut], …]],
 # pour proposer les éditions d'une carte reconnue par son illustration
 cards = collections.defaultdict(dict)
@@ -36,7 +35,6 @@ os.makedirs(outc)
 for b, cs in cards.items():
     raw = json.dumps(cs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     open(os.path.join(outc, f"{b}.json"), "wb").write(raw)
-    open(os.path.join(outc, f"{b}.json.gz"), "wb").write(gzip.compress(raw, 9))
 json.dump({"d": P["d"], "p": sorted(sets)}, open(os.path.join(out, "_index.json"), "w"), separators=(",", ":"))
 assert len(sets) > 500
 print(len(sets), "sets ->", out)
