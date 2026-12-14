@@ -2,50 +2,96 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Scan en direct — prototype</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#150d26">
+<title>Ma collection Yu-Gi-Oh</title>
 <style>
-:root{color-scheme:dark;--bg:#150d26;--ink:#f1ecff;--soft:#a9a0c6;--line:#33264f;--gold:#ffd23f;--card:#1f1438}
+:root{color-scheme:dark;--bg:#150d26;--ink:#f1ecff;--soft:#a9a0c6;--line:#33264f;--gold:#ffd23f;--card:#1f1438;--up:#5ad67d;--down:#ff8a8a}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
-.w{max-width:560px;margin:auto;padding:0 12px}
-h1{font-size:22px;margin:12px 0 2px}h1 small{font-size:13px;color:var(--soft);font-weight:400}
-#msg{margin:0 0 8px;color:var(--gold);min-height:24px}
-#cam{position:relative;background:#000;border-radius:10px;overflow:hidden;line-height:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+.w{max-width:560px;margin:auto;padding:8px 12px 0}
+button,.btn,select,input[type=search]{font:600 16px system-ui,sans-serif;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button,.btn{cursor:pointer;text-align:start}.btn{display:inline-flex;align-items:center;text-decoration:none}
+select{font-weight:400;padding:0 8px;max-width:100%}input[type=search]{font-weight:400;width:100%}
+:focus-visible,.btn:focus-within{outline:3px solid var(--gold);outline-offset:2px}
+.vh{position:absolute;opacity:0;width:1px;height:1px}
+small{font-size:13px;color:var(--soft)}
+.bar{display:flex;gap:8px;align-items:center;margin:8px 0}.bar>select,.bar>input{flex:1}.bar label{color:var(--soft);flex:none}
+.note{font-size:13px;color:var(--soft);margin:8px 0}
+/* onglets en bas, sous le pouce */
+#tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:1fr 1fr;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#tabs button{border:0;border-radius:0;background:none;min-height:62px;padding:6px 0 4px;display:grid;justify-items:center;font-size:14px;color:var(--soft)}
+#tabs button[aria-current=page]{color:var(--gold);box-shadow:inset 0 3px 0 var(--gold)}
+#tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* scanner */
+#msg{margin:0 0 6px;color:var(--gold);min-height:24px;font-size:15px}
+#cam{position:relative;background:#000;border-radius:10px;overflow:hidden;line-height:0;margin:auto}
 video{width:100%;height:auto;display:block}
 #guide{position:absolute;border:2px solid #fff;border-radius:8px;box-shadow:0 0 0 999px #0007}
 #band{position:absolute;left:40%;top:67%;width:58%;height:12%;border:2px solid var(--gold);border-radius:4px}
+#toast{position:absolute;left:8px;right:8px;top:8px;display:flex;gap:10px;align-items:center;padding:6px;background:#000d;border:2px solid var(--gold);border-radius:10px;line-height:1.3}
+#toast img{flex:none;width:52px;height:auto;border-radius:4px}#toast span{flex:1}#toast b{display:block}#toast button{flex:none;min-height:40px;padding:0 10px;font-size:14px}
+#sess{margin:8px 0 0;text-align:center}
 #dbg{display:flex;gap:10px;align-items:center;margin:8px 0;font-size:13px;color:var(--soft)}
 #dbg canvas{width:45%;height:auto;border:1px solid var(--line);border-radius:4px}
-button{font:600 16px system-ui,sans-serif;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-align:start}
-:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-#ask{border:2px solid var(--gold);border-radius:14px;background:var(--bg);color:var(--ink);padding:14px;width:min(520px,94vw);max-height:94dvh}
-#ask[open]{display:grid;gap:10px}#ask::backdrop{background:#000c}
-#ask header{display:flex;gap:12px;align-items:center}#ask header img{flex:none;width:120px;height:auto;border-radius:6px}#toast img,#ask button img{flex:none}
-#ask b{font-size:18px;display:block}#ask header small{display:block;color:var(--soft);margin:2px 0 8px}#ask button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%}
-#ask button img{width:34px;height:auto;border-radius:3px}#ask button span:first-of-type{flex:1}
-#ask div{max-height:42dvh;overflow:auto}#ask div button{margin-bottom:8px} /* pas de grille ici : avec une hauteur maximale elle écrase les lignes à 44 px */
-#toast{position:absolute;left:8px;right:8px;top:8px;display:flex;gap:10px;align-items:center;padding:6px 10px 6px 6px;background:#000d;border:2px solid var(--gold);border-radius:10px;line-height:1.3}
-#toast img{width:52px;height:auto;border-radius:4px}#toast b{display:block}#toast small{color:var(--soft)}
-.tot{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin:14px 0 6px}.tot b{font-size:28px;color:var(--gold)}.tot button{margin-inline-start:auto;min-height:36px;font-size:14px}
-.row{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto auto;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
-.row img{width:44px;height:auto;border-radius:3px;display:block}
-.sort{display:flex;gap:8px;align-items:center;margin:0 0 6px;color:var(--soft)}
-select{font:16px system-ui,sans-serif;min-height:40px;padding:0 8px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
-.row small{display:block;font-size:13px;color:var(--soft)}.row .p{font-weight:600;text-align:end;max-width:96px}.row button{min-height:36px;padding:0 12px}
+summary{color:var(--soft);font-size:13px;cursor:pointer;min-height:32px}
+/* fenêtres : carte reconnue, fiche d'une carte */
+dialog{border:2px solid var(--gold);border-radius:14px;background:var(--bg);color:var(--ink);padding:14px;width:min(520px,94vw);max-height:94dvh}
+dialog::backdrop{background:#000c}dialog>*+*{margin-top:10px}dialog>button,dialog>.btn{width:100%}
+dialog header{display:flex;gap:12px;align-items:center}dialog header img{flex:none;width:96px;height:auto;border-radius:6px}
+dialog header b{font-size:18px;display:block}dialog header small{display:block}
+.opts{max-height:34dvh;overflow:auto}.opts button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;margin-bottom:8px}
+.opts button img{flex:none;width:34px;height:auto;border-radius:3px}.opts button span:first-of-type{flex:1}
+.lab{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:0}
+.chips{display:flex;gap:8px;margin-top:4px}.chips button{flex:1;text-align:center;padding:0}
+[aria-pressed=true],.go{background:var(--gold);color:#150d26;border-color:var(--gold)}
+.go{text-align:center;min-height:52px;font-size:18px}.danger{color:var(--down)}
+.qty{display:flex;gap:10px;align-items:center}.qty span{flex:1}.qty b{min-width:32px;text-align:center}.qty button{min-width:48px;text-align:center}
+.links{display:flex;flex-wrap:wrap;gap:8px}
+#fiche header img{width:128px}#fiche>.go{position:sticky;bottom:0} /* « Fermer » reste sous le pouce quand la fiche défile */
+/* collection */
+.tot{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:4px 0 0}.tot b{font-size:30px;color:var(--gold)}
+.up{color:var(--up);font-style:normal}.down{color:var(--down);font-style:normal}
+.chart svg{display:block;width:100%;touch-action:pan-y}
+.chart .area{fill:var(--gold);opacity:.12}.chart .line,.chart .est{fill:none;stroke:var(--gold);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.chart .est{stroke-dasharray:5 4}.chart .grid{stroke:var(--line)}.chart .hair{stroke:var(--soft)}.chart .dot{fill:var(--gold);stroke:var(--bg);stroke-width:2}
+.chart text{fill:var(--soft);font-size:12px}.tip{margin:0;min-height:24px;font-size:14px;color:var(--soft)}
+table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;padding:4px 8px 4px 0;border-bottom:1px solid var(--line)}td:last-child,th:last-child{text-align:end}
+.seg{display:flex;gap:6px;margin:6px 0}.seg button{flex:1;text-align:center;min-height:40px;padding:0;font-size:14px}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:10px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:8px 0;font-weight:400}
+.row img{width:44px;height:auto;border-radius:3px;display:block}.row small{display:block}.row .p{font-weight:600;text-align:end}
 </style>
 </head>
 <body>
 <div class="w">
-  <h1>Scan en direct <small>prototype</small></h1>
-  <p id="msg" role="status">Chargement…</p>
-  <div id="cam"><video id="v" playsinline muted autoplay></video><div id="guide"><div id="band"></div></div><div id="toast" role="status" hidden></div></div>
-  <div id="dbg"><canvas id="cv" width="10" height="10" aria-label="Zone lue par l'appli"></canvas><span id="read">Lu : —</span></div>
-  <dialog id="ask"></dialog>
-  <div class="tot"><b id="tEur">0,00 €</b><span id="tNb">0 carte</span><button id="clear">Vider la liste</button></div>
-  <label class="sort">Trier par <select id="sort"><option value="">Dernières scannées</option><option value="r">Rareté</option><option value="p">Prix</option><option value="n">Nom</option></select></label>
-  <div id="list"></div>
+  <section id="scan">
+    <div class="bar"><label for="box">Ranger dans</label><select id="box"></select></div>
+    <p id="msg" role="status">Chargement…</p>
+    <div id="cam"><video id="v" playsinline muted autoplay></video><div id="guide"><div id="band"></div></div><div id="toast" role="status" hidden></div></div>
+    <p id="sess"></p>
+    <details><summary>Ce que l'appli lit sur la carte</summary><div id="dbg"><canvas id="cv" width="10" height="10" aria-label="Zone lue par l'appli"></canvas><span id="read">Lu : —</span></div></details>
+  </section>
+  <section id="coll" hidden>
+    <div class="tot"><b id="tEur">0,00 €</b><span id="tChg"></span></div>
+    <small id="tNb"></small>
+    <div id="chart" class="chart"></div>
+    <div class="seg" id="per" role="group" aria-label="Période de la courbe"></div>
+    <p class="note" id="cNote"></p>
+    <input id="q" type="search" placeholder="Chercher un nom ou un code" aria-label="Chercher une carte">
+    <div class="bar"><select id="fbox" aria-label="Boîte affichée"></select><button id="ren" hidden>Renommer</button></div>
+    <div class="bar"><label for="sort">Trier par</label><select id="sort"><option value="">Dernières scannées</option><option value="r">Rareté</option><option value="p">Prix</option><option value="h">Plus forte hausse</option><option value="n">Nom</option></select></div>
+    <div id="list"></div>
+    <button id="more" hidden>Afficher les suivantes</button>
+    <div class="links" style="margin-top:14px"><button id="save">Sauvegarder dans un fichier</button><label class="btn">Restaurer une sauvegarde<input class="vh" id="load" type="file" accept="application/json,.json"></label></div>
+    <p class="note" id="foot"></p>
+  </section>
 </div>
+<nav id="tabs" aria-label="Écrans">
+  <button data-t="scan" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/></svg>Scanner</button>
+  <button data-t="coll"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="11" height="15" rx="1.5"/><path d="M9 21h9.5a1.5 1.5 0 0 0 1.5-1.5V7"/></svg><span id="tabNb">Collection</span></button>
+</nav>
+<dialog id="ask"></dialog>
+<dialog id="fiche"></dialog>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 {
@@ -61,12 +107,52 @@ const say=t=>{$('msg').textContent=t};
 const v=$('v'),cv=$('cv'),ctx=cv.getContext('2d',{willReadFrequently:true});
 const hc=document.createElement('canvas'),hx=hc.getContext('2d',{willReadFrequently:true});
 
-let IDX=null,HDB=null,worker=null,busy=false,paused=false;
+let IDX=null,HDB=null,worker=null,busy=false,paused=false,tab='scan';
 let lastKey='',seen=0;      // dernier code lu et nombre de lectures consécutives
 let cand=null;              // carte reconnue par son illustration : {id, n: images consécutives, since}
 let lock=0,lockSeen=0;      // carte déjà traitée, tant qu'elle reste devant la caméra
 const setLock=id=>{lock=id;lockSeen=Date.now()};
-let list=[];try{list=JSON.parse(localStorage.getItem('ygo-live2')||'[]')}catch(e){}
+
+// ---------- la collection : enregistrée sur l'appareil ----------
+const ETAT=['','Abîmée','Jouée, usée','Bon état','Très bon état','Comme neuve'];
+const LANGS={FR:'Français',EN:'Anglais',JP:'Japonais',DE:'Allemand',IT:'Italien',SP:'Espagnol',PT:'Portugais',KR:'Coréen'};
+const REG={FR:'FR',F:'FR',EN:'EN',E:'EN',AE:'EN',JP:'JP',J:'JP',DE:'DE',G:'DE',IT:'IT',I:'IT',SP:'SP',S:'SP',PT:'PT',P:'PT',KR:'KR',K:'KR'};
+const langOf=c=>{const m=String(c).toUpperCase().match(/-([A-Z]{1,2})\d{3}/);return m&&REG[m[1]]||''}; // LOB-FR001 -> FR
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+let cur=localStorage.getItem('ygo-box')||'Boîte 1';                                           // boîte où vont les cartes scannées
+let lastE=+localStorage.getItem('ygo-etat')||5,lastL=localStorage.getItem('ygo-lang')||'FR';  // état et langue retenus pour les suivantes
+// une ligne : {k: identifiant, n: nom, s: code, r: rareté, lo/hi: prix, q: quantité, id: carte, e: état 1-5, b: boîte, l: langue, ph: 1 si photo}
+// norm() remet d'aplomb tout ce qui vient d'ailleurs (ancienne version de la page, fichier de sauvegarde)
+const norm=x=>({k:String(x.k||uid()),n:String(x.n||''),s:String(x.s||''),r:String(x.r||''),lo:+x.lo||0,hi:+x.hi||0,q:Math.max(1,x.q|0),id:+x.id||0,
+  e:Math.min(5,Math.max(1,x.e|0||5)),b:String(x.b||cur).slice(0,40),l:x.l in LANGS?x.l:langOf(x.s)||'FR',...(x.ph?{ph:1}:{})});
+let list=[];try{list=JSON.parse(localStorage.getItem('ygo-live2')||'[]').map(norm)}catch(e){}
+const same=(a,b)=>a.s===b.s&&a.r===b.r&&a.e===b.e&&a.b===b.b&&a.l===b.l; // même carte dans un autre état ou une autre boîte = autre ligne
+const sess={n:0,v:0};
+function save(){
+  try{localStorage.setItem('ygo-live2',JSON.stringify(list))}catch(e){say('Mémoire du téléphone pleine : sauvegarde ta collection dans un fichier.')}
+  const nb=list.reduce((a,x)=>a+x.q,0);
+  $('tabNb').textContent='Collection'+(nb?' ('+nb+')':'');
+  $('sess').innerHTML=sess.n>0?`Cette session : <b>${sess.n} carte${sess.n>1?'s':''}</b> · ${eur(sess.v)}`:'<small>Les cartes scannées vont dans la boîte choisie en haut.</small>';
+  fillBox();render();
+}
+// photos de mes cartes : trop lourdes pour la liste, rangées à part (base du navigateur)
+const idb=new Promise((ok,ko)=>{const r=indexedDB.open('ygo',1);r.onupgradeneeded=()=>r.result.createObjectStore('ph');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
+const phDo=(mode,f)=>idb.then(db=>new Promise((ok,ko)=>{const q=f(db.transaction('ph',mode).objectStore('ph'));q.onsuccess=()=>ok(q.result);q.onerror=()=>ko(q.error)})).catch(()=>null);
+const getPh=k=>phDo('readonly',s=>s.get(k)),putPh=(k,b)=>phDo('readwrite',s=>s.put(b,k)),delPh=k=>phDo('readwrite',s=>s.delete(k));
+async function shrink(file,max=900){
+  const b=await createImageBitmap(file),k=Math.min(1,max/Math.max(b.width,b.height)),c=document.createElement('canvas');
+  c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);
+  return new Promise(r=>c.toBlob(r,'image/jpeg',.85));
+}
+// boîtes : pas de liste à part, ce sont les boîtes des cartes + celle où l'on range en ce moment
+const boxes=()=>[...new Set([cur,...list.map(x=>x.b)])].sort((a,b)=>a.localeCompare(b,'fr',{numeric:true}));
+const boxOpts=sel=>boxes().map(b=>`<option${b===sel?' selected':''}>${esc(b)}</option>`).join('')+'<option value="+">＋ Nouvelle boîte…</option>';
+const newBox=()=>(prompt('Nom de la nouvelle boîte :','Boîte '+(boxes().length+1))||'').trim().slice(0,40);
+function fillBox(){
+  $('box').innerHTML=boxOpts(cur);
+  const f=$('fbox'),was=f.value;f.innerHTML='<option value="">Toutes les boîtes</option>'+boxes().map(b=>`<option>${esc(b)}</option>`).join('');f.value=boxes().includes(was)?was:'';
+}
+$('box').onchange=e=>{if(e.target.value!=='+')cur=e.target.value;else cur=newBox()||cur;localStorage.setItem('ygo-box',cur);fillBox()};
 
 // données découpées en petits fichiers chargés à la demande
 const GZ=typeof DecompressionStream!=='undefined';
@@ -79,6 +165,7 @@ const loadCard=id=>once('c'+id%512,()=>getJ('c/'+id%512+'.json')).then(b=>b[id])
 // rectangle de la carte (cadre blanc) dans l'image de la caméra, en pixels ; carte 59 × 86 mm
 function cardRect(w,h){let gw=.8*w,gh=gw*86/59;if(gh>.92*h){gh=.92*h;gw=gh*59/86}return{x:(w-gw)/2,y:(h-gh)/2,w:gw,h:gh}}
 function place(){const w=v.videoWidth,h=v.videoHeight;if(!w)return;const g=cardRect(w,h),s=$('guide').style;
+  $('cam').style.maxWidth=Math.max(220,Math.round((innerHeight-250)*w/h))+'px'; // toute l'image tient à l'écran, sans faire défiler
   s.left=100*g.x/w+'%';s.top=100*g.y/h+'%';s.width=100*g.w/w+'%';s.height=100*g.h/h+'%'}
 
 // ---------- reconnaissance de l'illustration : même calcul que hashdb.py, à garder identique ----------
@@ -138,19 +225,19 @@ async function findKey(text){
 // carte connue par son illustration : parmi SES éditions, celle dont le code ressemble le plus au texte lu (2 erreurs tolérées)
 const lev=(a,b)=>{let r=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const n=[i];
   for(let j=1;j<=b.length;j++)n[j]=Math.min(r[j]+1,n[j-1]+1,r[j-1]+(a[i-1]!==b[j-1]));r=n}return r[b.length]};
-function nearCode(text,printings){
+function nearCode(text,printings){ // -> [code de l'édition, ce code tel qu'il est écrit sur la carte (FR, DE…)] ou null
   const toks=text.replace(/-/g,'').split(' ').filter(x=>x.length>=5);
-  let best=9,code='',tie=false;
-  for(const c of new Set(printings.map(p=>p[0]))){let d=9;
+  let best=9,code='',as='',tie=false;
+  for(const c of new Set(printings.map(p=>p[0]))){let d=9,w=c;
     for(const f of[c,...['FR','DE','IT','SP','PT'].map(r=>c.replace('-EN','-'+r)),c.replace(/-E(?=\d)/,'-F')])
-      for(const k of toks)d=Math.min(d,lev(f.replace('-',''),k));
-    if(d<best){best=d;code=c;tie=false}else if(d===best&&ck(c)!==ck(code))tie=true}
-  return best<=2&&!tie?code:'';
+      for(const k of toks){const x=lev(f.replace('-',''),k);if(x<d){d=x;w=f}}
+    if(d<best){best=d;code=c;as=w;tie=false}else if(d===best&&ck(c)!==ck(code))tie=true}
+  return best<=2&&!tie?[code,as]:null;
 }
 
 async function tick(){
   const src=window.__testFrame||(v.videoWidth?v:null); // __testFrame : image fixe pour les essais sans caméra
-  if(busy||paused||!worker||!IDX||!src)return;
+  if(busy||paused||tab!=='scan'||!worker||!IDX||!src)return;
   busy=true;
   try{
     const W=src.videoWidth||src.width,H=src.videoHeight||src.height,g=cardRect(W,H);
@@ -175,87 +262,230 @@ async function tick(){
     else if(hit&&!img){if(seen>=2&&!ids.includes(lock)){setLock(ids[0]);found(hit[1],hit[2])}}
     // c) illustration nette, vue deux fois de suite : on cherche l'édition parmi celles de cette carte
     else if(card&&cand.n>=2&&img!==lock){
-      const code=nearCode(t,card[1]),eds=card[1].map(p=>[card[0],...p,img]);
-      if(code){setLock(img);found(code,eds.filter(p=>p[1]===code))}
+      const near=nearCode(t,card[1]),eds=card[1].map(p=>[card[0],...p,img]);
+      if(near){setLock(img);found(near[1],eds.filter(p=>p[1]===near[0]))}
       else if(now-cand.since>1500){setLock(img); // code illisible, ou code d'une autre carte : on demande
-        hit?ask('Code '+hit[1]+' ou image « '+card[0]+' » : quelle carte ?',[...hit[2],...eds]):ask(card[0]+' : quelle édition ?',eds)}
+        hit?ask('Code '+hit[1]+' ou image « '+card[0]+' » : quelle carte ?',[...hit[2],...eds],langOf(t)):ask(card[0]+' : quelle édition ?',eds,langOf(t))}
     }
   }catch(e){$('read').textContent='Erreur de lecture : '+e.message}
   finally{busy=false}
 }
 
-// carte trouvée : une seule édition/rareté possible -> ajoutée ; plusieurs -> on demande
+// ---------- carte reconnue : une fenêtre par-dessus la vidéo, un seul geste pour l'ajouter ----------
 function found(read,hits){
   const en=read.replace(/-(FR|DE|IT|SP|PT)(?=.)/,'-EN').replace(/-[FGISP](?=\d)/,'-E');
   const opts=new Map; // une option par carte + rareté, en préférant la référence lue (ou son équivalent -EN)
   for(const o of hits){const id=o[0]+'|'+o[2],x=opts.get(id);if(!x||o[1]===read||o[1]===en&&x[1]!==read)opts.set(id,o)}
-  const o=[...opts.values()];
-  if(o.length===1)return etat(o[0]);
-  ask((o.every(x=>x[5]===o[0][5])?o[0][0]+' — ':'')+read+' : quelle rareté ?',o);
+  const o=[...opts.values()].sort((a,b)=>RANK.indexOf(a[2])-RANK.indexOf(b[2])); // de la moins rare à la plus rare
+  ask(o.length===1?o[0][0]:(o.every(x=>x[5]===o[0][5])?o[0][0]+' — ':'')+read+' : quelle rareté ?',o,langOf(read));
 }
 // image de la carte : petites copies rangées à côté de la page (i/<identifiant>.webp) ; absente -> on affiche sans
 const pic=(id,lazy)=>id?`<img src="i/${+id}.webp" alt="" width="120" height="175"${lazy?' loading="lazy"':''} onerror="this.hidden=true">`:'';
-// fenêtre par-dessus la vidéo (visible sans faire défiler) : en-tête, choix, « Ignorer ». pick(i) renvoie true s'il enchaîne sur une autre question.
-function sheet(head,items,pick){
-  const A=$('ask');
-  if(!A.open)try{navigator.vibrate(80)}catch(e){}
+const langOpts=sel=>Object.entries(LANGS).map(([k,n])=>`<option value="${k}"${k===sel?' selected':''}>${n}</option>`).join('');
+// o : [[nom, code, rareté, prix bas, prix haut, id carte], …] ; lg : langue lue sur la carte si elle l'a été.
+// L'état et la langue sont déjà remplis (ceux de la carte précédente) : une seule édition -> « Ajouter », plusieurs -> toucher la bonne l'ajoute.
+function ask(title,o,lg){
+  const A=$('ask'),one=o.length===1,same1=o.every(x=>x[5]===o[0][5]);let e=lastE;
+  if(!A.open)try{navigator.vibrate(80)}catch(_){}
   paused=true;
-  A.innerHTML=`<header>${head}</header><div>`+items.map((x,i)=>`<button data-i="${i}">${x}</button>`).join('')+'</div><button data-i="-1">Ignorer cette carte</button>';
-  A.onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;if(i<0||!pick(i))A.close()};
+  A.innerHTML=`<header>${same1?pic(o[0][5]):''}<span><b>${esc(title)}</b>${one?`<small>${esc(o[0][1]+' · '+o[0][2])} · ${money(o[0][3],o[0][4])}</small>`:''}</span></header>
+<div><div class="lab"><span>État</span><b id="aE"></b></div><div class="chips">${[5,4,3,2,1].map(n=>`<button data-e="${n}" aria-label="${n} sur 5, ${ETAT[n]}">${n}</button>`).join('')}</div></div>
+<label class="lab">Langue<select id="aL">${langOpts(lg||lastL)}</select></label><small style="display:block">État et langue sont retenus pour les cartes suivantes.</small>`
+    +(one?'<button class="go" data-o="0">Ajouter</button>':'<div class="opts">'+o.map((x,i)=>`<button data-o="${i}">${same1?'':pic(x[5])}<span>${esc((same1?'':x[0]+' · ')+x[1]+' · '+x[2])}</span><span>${money(x[3],x[4])}</span></button>`).join('')+'</div>')
+    +'<button data-x>Ignorer cette carte</button>';
+  const chip=()=>{for(const b of A.querySelectorAll('[data-e]'))b.setAttribute('aria-pressed',+b.dataset.e===e);$('aE').textContent=e+' – '+ETAT[e]};chip();
+  A.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;
+    if(b.dataset.e){e=+b.dataset.e;return chip()}
+    if(b.dataset.o){lastE=e;lastL=$('aL').value;localStorage.setItem('ygo-etat',e);localStorage.setItem('ygo-lang',lastL);add(o[+b.dataset.o],e,lastL)}
+    A.close()};
   A.onclose=()=>{paused=false;lockSeen=Date.now()}; // aussi quand on ferme avec Retour / Échap
   if(!A.open)A.showModal();
 }
-function ask(title,o){ // o : [[nom, code, rareté, prix bas, prix haut, id carte], …]
-  const same=o.every(x=>x[5]===o[0][5]);
-  sheet((same?pic(o[0][5]):'')+`<b>${esc(title)}</b>`,
-    o.map(x=>`${same?'':pic(x[5])}<span>${esc((same?'':x[0]+' · ')+x[1]+' · '+x[2])}</span><span>${money(x[3],x[4])}</span>`),
-    i=>(etat(o[i]),true));
-}
-const ETAT=['','Abîmée','Jouée, usée','Bon état','Très bon état','Comme neuve']; // mêmes notes de 1 à 5 que dans « Ma collection »
-function etat(x){ // dernière question avant l'ajout : l'état de la carte
-  sheet(pic(x[5])+`<span><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])} · ${money(x[3],x[4])}</small><b>Quel état ?</b></span>`,
-    [5,4,3,2,1].map(e=>`<span>${e} – ${ETAT[e]}</span>`),i=>add(x,5-i));
-}
-let toastT;
-function add([n,s,r,lo,hi,id],e){
-  const it=list.find(x=>x.n===n&&x.s===s&&x.r===r&&x.e===e); // même carte dans un autre état = autre ligne
-  if(it)it.q++;else list.unshift({n,s,r,lo,hi,q:1,id,e});
-  // confirmation sur la vidéo, là où on regarde : image de la carte comprise + ce qui a été ajouté
-  $('toast').innerHTML=`${pic(id)}<span><b>✓ ${esc(n)}</b><small>${esc(s)} · ${esc(r)} · état ${e}/5 · ${money(lo,hi)}</small></span>`;
+let toastT,lastAdd=null;
+function add([n,s,r,lo,hi,id],e,l){
+  let it=list.find(x=>same(x,{s,r,e,b:cur,l}));
+  if(it){it.q++;list.splice(list.indexOf(it),1)}else it={k:uid(),n,s,r,lo,hi,q:1,id,e,b:cur,l};
+  list.unshift(it);lastAdd=it;sess.n++;sess.v+=lo; // la dernière scannée toujours en tête
+  // confirmation sur la vidéo, là où on regarde : image de la carte comprise, ce qui a été ajouté, et de quoi se raviser
+  $('toast').innerHTML=`${pic(id)}<span><b>✓ ${esc(n)}</b><small>${esc(s)} · ${esc(r)} · état ${e}/5 · ${money(lo,hi)}</small></span><button>Annuler</button>`;
   $('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{$('toast').hidden=true},5000);
   save();
 }
-function save(){try{localStorage.setItem('ygo-live2',JSON.stringify(list))}catch(e){}render()}
+$('toast').onclick=e=>{const it=lastAdd;if(!e.target.closest('button')||!it)return;
+  lastAdd=null;if(--it.q<1){list.splice(list.indexOf(it),1);delPh(it.k)}sess.n--;sess.v-=it.lo;$('toast').hidden=true;save()};
+
+// ---------- historique des prix : p/_dates.json + un fichier par série (voir history.py) ----------
+let DATES=null,REAL=0,PSETS=null;const H=new Map; // REAL : première date où les vrais prix Cardmarket ont été enregistrés ; avant, estimation
+const setOf=it=>it.s.split('-')[0].toUpperCase(),hist=it=>(H.get(setOf(it))||{})[it.s+'|'+it.r];
+async function loadHistory(){
+  if(!DATES){const j=await (await fetch('p/_dates.json')).json();REAL=j.r;PSETS=new Set(j.p);DATES=j.d}
+  // ponytail: une série qui échoue (coupure réseau) reste sans historique jusqu'au rechargement de la page
+  await Promise.all([...new Set(list.map(setOf))].filter(p=>PSETS.has(p)&&!H.has(p)).map(p=>getJ('p/'+p+'.json').then(d=>H.set(p,d),()=>H.set(p,{}))));
+  let ch=false; // les prix de la collection suivent le dernier relevé, pas celui du jour du scan
+  for(const it of list){const h=hist(it),e=h&&h[3][h[3].length-1]/100;if(e&&e!==it.lo){it.lo=e;if(it.hi<e)it.hi=e;ch=true}}
+  if(ch)try{localStorage.setItem('ygo-live2',JSON.stringify(list))}catch(e){}
+}
+// prix en euros d'une édition à chacune des n dates. h = [début $, [$…], début €, [€…]] en centimes.
+// À partir du premier vrai prix Cardmarket : ce prix. Avant : ce premier prix × l'évolution du prix américain
+// (et avant la sortie de la carte aux États-Unis : son premier prix connu, pour ne pas inventer une hausse).
+function serie(h,n){
+  if(!h||!h[3].length)return null;
+  const [su,u,se,e]=h,U=t=>u.length?u[Math.min(u.length-1,Math.max(0,t-su))]:1,k=e[0]/(U(se)||1),out=new Array(n);
+  for(let t=0;t<n;t++)out[t]=(t>=se?e[Math.min(e.length-1,t-se)]:k*U(t))/100;
+  return out;
+}
+console.assert(String(serie([1,[100,200,400],3,[1000]],4))==='2.5,2.5,5,10','serie'); // $ ×4 entre les dates 1 et 3, 10 € le jour du relevé
+
+// ---------- courbe (une seule série, en euros) : pointillé = estimation, trait plein = vrais prix ----------
+const frd=d=>d.split('-').reverse().join('/');
+const pct=c=>(c>0?'<i class="up">▲</i> +':c<0?'<i class="down">▼</i> −':'= ')+Math.abs(c*100).toLocaleString('fr-FR',{maximumFractionDigits:1})+' %';
+function chart(el,dates,vals,real,small){
+  const n=vals.length,W=el.clientWidth||320,Hh=small?110:170,R=W-58,T=10,B=Hh-22; // 58 px à droite pour les montants
+  let lo=Math.min(...vals),hi=Math.max(...vals);if(hi-lo<hi*.04||!hi){const m=(hi+lo)/2||1;lo=m*.97;hi=m*1.03} // courbe plate : un peu d'air
+  const X=i=>n>1?1+i*(R-2)/(n-1):R/2,Y=y=>T+(hi-y)*(B-T)/(hi-lo),r=Math.min(Math.max(real,0),n-1);
+  const P=(a,b)=>vals.slice(a,b+1).map((y,i)=>(i?'L':'M')+X(a+i).toFixed(1)+' '+Y(y).toFixed(1)).join('');
+  const lab=y=>hi>=100?Math.round(y).toLocaleString('fr-FR')+' €':eur(y),step=Math.max(1,Math.round(n/12));
+  const hint='Touche la courbe pour lire une date.';
+  el.innerHTML=`<p class="tip">${hint}</p><svg width="${W}" height="${Hh}" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Valeur du ${frd(dates[0])} au ${frd(dates[n-1])} : de ${eur(vals[0])} à ${eur(vals[n-1])}">`
+    +[hi,(hi+lo)/2,lo].map(y=>`<line class="grid" x1="0" x2="${R}" y1="${Y(y)}" y2="${Y(y)}"/><text x="${W}" y="${Y(y)+4}" text-anchor="end">${lab(y)}</text>`).join('')
+    +`<path class="area" d="${P(0,n-1)}L${X(n-1)} ${B}L${X(0)} ${B}Z"/>${r>0?`<path class="est" d="${P(0,r)}"/>`:''}${r<n-1?`<path class="line" d="${P(r,n-1)}"/>`:''}`
+    +`<line class="hair" y1="${T}" y2="${B}" visibility="hidden"/><circle class="dot" r="5" visibility="hidden"/>`
+    +`<text x="0" y="${Hh-5}">${frd(dates[0])}</text><text x="${R}" y="${Hh-5}" text-anchor="end">${frd(dates[n-1])}</text></svg>`
+    +(small?'':`<details><summary>Voir les chiffres</summary><table><tr><th>Date</th><th>Valeur</th></tr>${vals.map((y,i)=>i%step&&i<n-1?'':`<tr><td>${frd(dates[i])}${i<real?' (estimation)':''}</td><td>${eur(y)}</td></tr>`).join('')}</table></details>`);
+  const svg=el.querySelector('svg'),tip=el.querySelector('.tip'),hair=el.querySelector('.hair'),dot=el.querySelector('.dot');
+  const at=ev=>{const b=svg.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.round((ev.clientX-b.left-1)/(R-2)*(n-1))));
+    tip.textContent=frd(dates[i])+' · '+eur(vals[i])+(i<real?' (estimation)':'');
+    hair.setAttribute('x1',X(i));hair.setAttribute('x2',X(i));dot.setAttribute('cx',X(i));dot.setAttribute('cy',Y(vals[i]));
+    hair.setAttribute('visibility','visible');dot.setAttribute('visibility','visible')};
+  svg.onpointerdown=svg.onpointermove=at;
+  svg.onpointerleave=()=>{tip.textContent=hint;hair.setAttribute('visibility','hidden');dot.setAttribute('visibility','hidden')};
+}
+
+// ---------- onglet Collection ----------
 // raretés de la moins rare à la plus rare, pour le tri ; inconnue -> à la fin
 const RANK=['Common','Short Print','Super Short Print','Normal Parallel Rare','Duel Terminal Normal Parallel Rare','Rare','Duel Terminal Rare Parallel Rare','Starfoil','Starfoil Rare','Shatterfoil Rare','Mosaic Rare','Super Rare','Super Parallel Rare','Duel Terminal Super Parallel Rare','Ultra Rare','Ultra Parallel Rare','Duel Terminal Ultra Parallel Rare',"Ultra Rare (Pharaoh's Rare)",'Gold Rare','Premium Gold Rare','Platinum Rare','Secret Rare','Gold Secret Rare','Extra Secret Rare','Prismatic Secret Rare','Platinum Secret Rare','PLatinum Secret Rare','Ultimate Rare','Ghost Rare','Ghost/Gold Rare',"Collector's Rare",'Quarter Century Secret Rare','Starlight Rare','Grand Master Rare'];
+const CHG=new Map; // évolution de chaque ligne sur la période affichée
 const byName=(a,b)=>a.n.localeCompare(b.n,'fr');
-const SORT={r:(a,b)=>RANK.indexOf(b.r)-RANK.indexOf(a.r)||byName(a,b),p:(a,b)=>b.lo-a.lo||byName(a,b),n:byName};
+const SORT={r:(a,b)=>RANK.indexOf(b.r)-RANK.indexOf(a.r)||byName(a,b),p:(a,b)=>b.lo-a.lo||byName(a,b),h:(a,b)=>(CHG.get(b.k)||0)-(CHG.get(a.k)||0)||byName(a,b),n:byName};
+const PERS=[[26,'6 mois'],[52,'1 an'],[104,'2 ans'],[1e9,'Tout']];let PER=1e9,limit=200,DAY=''; // période en semaines
+$('per').innerHTML=PERS.map(([w,t])=>`<button data-w="${w}" aria-pressed="${w===PER}">${t}</button>`).join('');
+const t0=()=>Math.max(0,DATES.length-1-PER);
 function render(){
-  let tot=0,nb=0;
-  const rows=list.map((it,i)=>{tot+=it.lo*it.q;nb+=it.q;return[it,i]}),cmp=SORT[$('sort').value];
-  if(cmp)rows.sort((a,b)=>cmp(a[0],b[0])); // sinon : dans l'ordre du scan, la dernière en haut
-  $('list').innerHTML=rows.map(([it,i])=>`<div class="row"><span>${pic(it.id,1)}</span><span>${esc(it.n)}<small>${esc(it.s)} · ${esc(it.r)}${it.e?' · état '+it.e+'/5 – '+ETAT[it.e]:''}</small></span><span>×${it.q}</span><span class="p">${money(it.lo*it.q,it.hi*it.q)}</span><button data-i="${i}" aria-label="Retirer une carte">−</button></div>`).join('');
-  $('tEur').textContent=eur(tot);$('tNb').textContent=nb+' carte'+(nb>1?'s':'');
+  if(tab!=='coll')return;
+  const q=nk($('q').value),fb=$('fbox').value,vis=list.filter(it=>(!fb||it.b===fb)&&(!q||nk(it.n+it.s).includes(q)));
+  let tot=0,nb=0;for(const it of vis){tot+=it.lo*it.q;nb+=it.q}
+  $('tEur').textContent=eur(tot);$('tNb').textContent=nb+' carte'+(nb>1?'s':'')+(fb?' · '+fb:'')+(q?' · recherche':'');
+  $('ren').hidden=!fb;CHG.clear();$('tChg').textContent='';$('per').hidden=!vis.length||!DATES;
+  if(!vis.length){$('chart').innerHTML='';$('cNote').textContent=list.length?'Aucune carte ne correspond.':'Ta collection est vide : va dans Scanner et présente une carte à la caméra.'}
+  else if(!DATES)$('cNote').textContent=$('chart').dataset.err||'Chargement de l\'historique des prix…';
+  else{
+    const n=DATES.length,a=t0(),sum=new Array(n).fill(0);let flat=0;
+    for(const it of vis){const s=serie(hist(it),n);if(s)CHG.set(it.k,s[a]?s[n-1]/s[a]-1:0);else flat+=it.q;
+      for(let t=0;t<n;t++)sum[t]+=(s?s[t]:it.lo)*it.q}
+    chart($('chart'),DATES.slice(a),sum.slice(a),REAL-a);
+    $('tChg').innerHTML=pct(sum[a]?sum[n-1]/sum[a]-1:0)+' depuis le '+frd(DATES[a])+(REAL>a?' <small>(estimation)</small>':'');
+    $('cNote').textContent='Courbe des cartes affichées ci-dessous, telles que tu les possèdes aujourd\'hui. Trait plein : vrais prix Cardmarket, relevés depuis le '+frd(DATES[REAL])
+      +'. Pointillé : estimation, d\'après l\'évolution des prix américains (TCGplayer, cartes anglaises).'+(flat?' '+flat+' carte'+(flat>1?'s':'')+' sans historique : comptée'+(flat>1?'s':'')+' au prix d\'aujourd\'hui.':'');
+  }
+  const cmp=SORT[$('sort').value],rows=cmp?[...vis].sort(cmp):vis; // sinon : dans l'ordre du scan, la dernière en haut
+  $('list').innerHTML=rows.slice(0,limit).map(it=>`<button class="row" data-k="${esc(it.k)}"><span>${pic(it.id,1)}</span><span>${esc(it.n)}${it.ph?' 📷':''}<small>${esc(it.s)} · ${esc(it.r)} · état ${it.e}/5 · ${esc(it.b)} · ${it.l}</small></span><span>×${it.q}</span><span class="p">${it.lo?eur(it.lo*it.q):'—'}${CHG.has(it.k)?'<small>'+pct(CHG.get(it.k))+'</small>':''}</span></button>`).join('');
+  $('more').hidden=rows.length<=limit;
+  $('foot').textContent='Prix : tendance Cardmarket par édition, toutes langues et tous états confondus'+(DAY?', relevée le '+frd(DAY):'')+'. Quand une édition existe en plusieurs versions, c\'est la moins chère qui est comptée. Ta collection est enregistrée sur cet appareil : sauvegarde-la dans un fichier de temps en temps.';
 }
-$('sort').onchange=render;
-$('list').onclick=e=>{const b=e.target.closest('button');if(!b)return;const it=list[+b.dataset.i];if(--it.q<1)list.splice(+b.dataset.i,1);save()};
-$('clear').onclick=()=>{if(!list.length)return;list=[];save();say('Liste vidée.')};
+const again=()=>{limit=200;render()};
+$('q').oninput=$('fbox').onchange=$('sort').onchange=again;
+$('more').onclick=()=>{limit+=200;render()};
+$('per').onclick=e=>{const b=e.target.closest('button');if(!b)return;PER=+b.dataset.w;for(const x of $('per').children)x.setAttribute('aria-pressed',x===b);render()};
+$('ren').onclick=()=>{const old=$('fbox').value,n=(prompt('Nouveau nom de « '+old+' » :',old)||'').trim().slice(0,40);if(!n||n===old)return;
+  for(const it of list)if(it.b===old)it.b=n;if(cur===old){cur=n;localStorage.setItem('ygo-box',n)}save();$('fbox').value=n;render()};
+$('list').onclick=e=>{const b=e.target.closest('.row');if(b)fiche(b.dataset.k)};
+
+// ---------- fiche d'une carte : tout se corrige ici ----------
+async function fiche(k){
+  const it=list.find(x=>x.k===k),F=$('fiche');if(!it)return F.close();
+  const card=await loadCard(it.id).catch(()=>null),eds=card?card[1].filter(p=>p[0]===it.s):[]; // les raretés qui existent pour ce code
+  if(!eds.some(p=>p[1]===it.r))eds.unshift([it.s,it.r,it.lo,it.hi]);
+  const own=it.ph?await getPh(it.k):null,url=own?URL.createObjectURL(own):'',s=DATES&&serie(hist(it),DATES.length);
+  URL.revokeObjectURL(F.dataset.u||'');F.dataset.u=url; // l'adresse temporaire de la photo précédente ne sert plus
+  F.innerHTML=`<header>${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id)}<span><b>${esc(it.n)}</b><small>${esc(it.s)}</small><b>${money(it.lo,it.hi)}</b><small>${s?pct(s[t0()]?s[s.length-1]/s[t0()]-1:0)+' depuis le '+frd(DATES[t0()]):''}</small></span></header>
+<div id="fChart" class="chart"></div>
+<label class="lab">Rareté<select data-f="r">${eds.map(p=>`<option${p[1]===it.r?' selected':''}>${esc(p[1])}</option>`).join('')}</select></label>
+<label class="lab">État<select data-f="e">${[5,4,3,2,1].map(n=>`<option value="${n}"${n===it.e?' selected':''}>${n} – ${ETAT[n]}</option>`).join('')}</select></label>
+<label class="lab">Boîte<select data-f="b">${boxOpts(it.b)}</select></label>
+<label class="lab">Langue<select data-f="l">${langOpts(it.l)}</select></label>
+<div class="qty"><span>Quantité</span><button data-a="-" aria-label="Une de moins">−</button><b>${it.q}</b><button data-a="+" aria-label="Une de plus">+</button></div>
+<div class="links"><label class="btn">${it.ph?'Changer ma photo':'Ajouter ma photo'}<input class="vh" type="file" accept="image/*"></label>${it.ph?'<button data-a="ph">Retirer ma photo</button>':''}
+<a class="btn" target="_blank" rel="noopener" href="https://www.cardmarket.com/fr/YuGiOh/Products/Search?searchString=${encodeURIComponent(it.n)}">Mettre en vente sur Cardmarket</a></div>
+<button data-a="del" class="danger">Supprimer de ma collection</button><button data-a="x" class="go">Fermer</button>`;
+  // après une correction : si une autre ligne est devenue identique, on les réunit
+  const done=()=>{const o=list.find(x=>x!==it&&same(x,it));
+    if(o){o.q+=it.q;list.splice(list.indexOf(it),1);if(it.ph&&!o.ph){o.k=it.k;o.ph=1}else if(it.ph)delPh(it.k)}
+    save();fiche((o||it).k)};
+  F.onchange=async e=>{const t=e.target,f=t.dataset.f;
+    if(t.type==='file'){if(t.files[0]){await putPh(it.k,await shrink(t.files[0]));it.ph=1}}
+    else if(f==='r'){const p=eds.find(p=>p[1]===t.value);it.r=p[1];it.lo=p[2];it.hi=p[3]}
+    else if(f==='e')it.e=+t.value;
+    else if(f==='b')it.b=t.value!=='+'?t.value:newBox()||it.b;
+    else if(f==='l')it.l=t.value;
+    done()};
+  F.onclick=e=>{const a=(e.target.closest('button')||{dataset:{}}).dataset.a;if(!a)return;
+    if(a==='x')return F.close();
+    if(a==='del'){if(!confirm('Supprimer « '+it.n+' » (×'+it.q+') de ta collection ?'))return;list.splice(list.indexOf(it),1);delPh(it.k);save();return F.close()}
+    if(a==='+')it.q++;else if(a==='-'){if(it.q>1)it.q--}else if(a==='ph'){delPh(it.k);delete it.ph}
+    done()};
+  if(!F.open)F.showModal();
+  if(s)chart($('fChart'),DATES.slice(t0()),s.slice(t0()),REAL-t0(),1); // après l'ouverture : la courbe prend la largeur de la fenêtre
+}
+
+// ---------- sauvegarde dans un fichier (liste + mes photos) ----------
+const dataUrl=b=>new Promise(r=>{const f=new FileReader;f.onload=()=>r(f.result);f.readAsDataURL(b)});
+$('save').onclick=async()=>{
+  const photos={};for(const it of list)if(it.ph){const b=await getPh(it.k);if(b)photos[it.k]=await dataUrl(b)}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({v:1,box:cur,list,photos})],{type:'application/json'}));
+  a.download='collection-yugioh-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+};
+$('load').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const d=JSON.parse(await f.text());if(!Array.isArray(d.list))throw 0;
+    if(list.length&&!confirm('Remplacer la collection actuelle ('+list.length+' lignes) par celle du fichier ('+d.list.length+' lignes) ?'))return;
+    list=d.list.map(norm);
+    for(const it of list){const p=d.photos&&d.photos[it.k];delete it.ph; // une photo n'est reprise que si c'est bien une image incluse dans le fichier
+      if(typeof p==='string'&&p.startsWith('data:image/')){await putPh(it.k,await (await fetch(p)).blob());it.ph=1}}
+    save();loadHistory().then(render,()=>{});
+  }catch(err){alert('Ce fichier n\'est pas une sauvegarde de collection.')}
+};
+
+// ---------- onglets, caméra, démarrage ----------
+async function camOn(){
+  if(v.srcObject)return;
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    if(tab!=='scan'||v.srcObject)return s.getTracks().forEach(t=>t.stop()); // on a changé d'onglet entre-temps
+    v.srcObject=s;await v.play();place();
+    say('Place la carte dans le cadre blanc : l\'illustration et le code (cadre jaune) sont analysés.');
+  }catch(e){say('Caméra indisponible ('+(e&&e.message||e)+'). Ouvre cette page en https sur ton téléphone et autorise la caméra.')}
+}
+function camOff(){if(v.srcObject){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null}} // pas de caméra allumée pour rien
+function show(t){
+  tab=t;$('scan').hidden=t!=='scan';$('coll').hidden=t!=='coll';
+  for(const b of $('tabs').children)b.dataset.t===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  if(t==='scan'){if(worker)camOn()}
+  else{camOff();render();loadHistory().then(render,()=>{$('chart').dataset.err='Historique des prix indisponible pour le moment (connexion ?).';render()})}
+}
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.t!==tab)show(b.dataset.t)};
 v.onloadedmetadata=place;addEventListener('resize',place);
 
 async function init(){
-  render();
+  save();
   say('Chargement de la liste des sets…');
-  IDX=new Set((await (await fetch('d/_index.json')).json()).p);
+  const ix=await (await fetch('d/_index.json')).json();IDX=new Set(ix.p);DAY=ix.d;
   // empreintes des illustrations (500 Ko) : chargées en arrière-plan, en attendant le scan marche avec le code seul
   fetch('h.bin').then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>{HDB=new Uint32Array(b)}).catch(()=>{});
   say('Chargement de la lecture de texte…');
   worker=await Tesseract.createWorker('eng');
   await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',tessedit_pageseg_mode:'6'});
-  try{
-    v.srcObject=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
-    await v.play();place();
-    say('Place la carte dans le cadre blanc : l\'illustration et le code (cadre jaune) sont analysés.');
-  }catch(e){say('Caméra indisponible ('+(e&&e.message||e)+'). Ouvre cette page en https sur ton téléphone et autorise la caméra.')}
+  if(tab==='scan')await camOn();
   setInterval(tick,300);
 }
 init().catch(e=>say('Erreur au démarrage : '+e.message));
