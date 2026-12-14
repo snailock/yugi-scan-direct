@@ -42,6 +42,7 @@ dialog header{display:flex;gap:12px;align-items:center}dialog header img{flex:no
 dialog header b{font-size:18px;display:block}dialog header small{display:block}
 .opts{max-height:34dvh;overflow:auto}.opts button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;margin-bottom:8px}
 .opts button img{flex:none;width:34px;height:auto;border-radius:3px}.opts button span:first-of-type{flex:1}
+#ask[open]{display:flex;flex-direction:column}#ask>*{flex:none}#ask .opts{flex:0 1 auto;min-height:96px} /* petit écran : c'est la liste qui rétrécit, « Ignorer » reste visible */
 .lab{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:0}
 .chips{display:flex;gap:8px;margin-top:4px}.chips button{flex:1;text-align:center;padding:0}
 [aria-pressed=true],.go{background:var(--gold);color:#150d26;border-color:var(--gold)}
@@ -118,13 +119,17 @@ const ETAT=['','Abîmée','Jouée, usée','Bon état','Très bon état','Comme n
 const LANGS={FR:'Français',EN:'Anglais',JP:'Japonais',DE:'Allemand',IT:'Italien',SP:'Espagnol',PT:'Portugais',KR:'Coréen'};
 const REG={FR:'FR',F:'FR',EN:'EN',E:'EN',AE:'EN',JP:'JP',J:'JP',DE:'DE',G:'DE',IT:'IT',I:'IT',SP:'SP',S:'SP',PT:'PT',P:'PT',KR:'KR',K:'KR'};
 const langOf=c=>{const m=String(c).toUpperCase().match(/-([A-Z]{1,2})\d{3}/);return m&&REG[m[1]]||''}; // LOB-FR001 -> FR
+// La base de prix ne connaît que le matricule anglais : on l'affiche tel qu'il est imprimé dans la langue de la carte.
+const R1={FR:'F',DE:'G',IT:'I',SP:'S',PT:'P'};
+const loc=(s,l)=>l==='EN'||!(l in LANGS)?s:s.replace('-EN','-'+l).replace(/-E(?=\d)/,'-'+(R1[l]||'E'));
+console.assert(loc('LOB-EN001','FR')==='LOB-FR001'&&loc('LDK2-ENK12','FR')==='LDK2-FRK12'&&loc('DL1-E002','FR')==='DL1-F002'&&loc('AST-070','FR')==='AST-070'&&loc('LOB-EN001','EN')==='LOB-EN001'&&loc('DL1-E002','JP')==='DL1-E002','loc');
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 let cur=localStorage.getItem('ygo-box')||'Boîte 1';                                           // boîte où vont les cartes scannées
-let lastE=+localStorage.getItem('ygo-etat')||5,lastL=localStorage.getItem('ygo-lang')||'FR';  // état et langue retenus pour les suivantes
+let lastE=+localStorage.getItem('ygo-etat')||5,lastL=localStorage.getItem('ygo-lang2')||'FR'; // état et langue retenus pour les suivantes (langue : seulement si choisie à la main)
 // une ligne : {k: identifiant, n: nom, s: code, r: rareté, lo/hi: prix, q: quantité, id: carte, e: état 1-5, b: boîte, l: langue, ph: 1 si photo}
 // norm() remet d'aplomb tout ce qui vient d'ailleurs (ancienne version de la page, fichier de sauvegarde)
 const norm=x=>({k:String(x.k||uid()),n:String(x.n||''),s:String(x.s||''),r:String(x.r||''),lo:+x.lo||0,hi:+x.hi||0,q:Math.max(1,x.q|0),id:+x.id||0,
-  e:Math.min(5,Math.max(1,x.e|0||5)),b:String(x.b||cur).slice(0,40),l:x.l in LANGS?x.l:langOf(x.s)||'FR',...(x.ph?{ph:1}:{})});
+  e:Math.min(5,Math.max(1,x.e|0||5)),b:String(x.b||cur).slice(0,40),l:x.l in LANGS?x.l:'FR',...(x.ph?{ph:1}:{})});
 let list=[];try{list=JSON.parse(localStorage.getItem('ygo-live2')||'[]').map(norm)}catch(e){}
 const same=(a,b)=>a.s===b.s&&a.r===b.r&&a.e===b.e&&a.b===b.b&&a.l===b.l; // même carte dans un autre état ou une autre boîte = autre ligne
 const sess={n:0,v:0};
@@ -223,15 +228,16 @@ async function findKey(text){
 // carte connue par son illustration : parmi SES éditions, celle dont le code ressemble le plus au texte lu (2 erreurs tolérées)
 const lev=(a,b)=>{let r=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const n=[i];
   for(let j=1;j<=b.length;j++)n[j]=Math.min(r[j]+1,n[j-1]+1,r[j-1]+(a[i-1]!==b[j-1]));r=n}return r[b.length]};
-function nearCode(text,printings){ // -> [code de l'édition, ce code tel qu'il est écrit sur la carte (FR, DE…)] ou null
+function nearCode(text,printings){ // -> [code de l'édition, ce code tel qu'il est écrit sur la carte (FR, DE…) ou '' si la langue n'est pas lisible] ou null
   const toks=text.replace(/-/g,'').split(' ').filter(x=>x.length>=5);
   let best=9,code='',as='',tie=false;
-  for(const c of new Set(printings.map(p=>p[0]))){let d=9,w=c;
-    for(const f of[c,...['FR','DE','IT','SP','PT'].map(r=>c.replace('-EN','-'+r)),c.replace(/-E(?=\d)/,'-F')])
-      for(const k of toks){const x=lev(f.replace('-',''),k);if(x<d){d=x;w=f}}
-    if(d<best){best=d;code=c;as=w;tie=false}else if(d===best&&ck(c)!==ck(code))tie=true}
+  for(const c of new Set(printings.map(p=>p[0]))){let d=9,w=c,amb=false; // amb : deux langues collent aussi bien au texte lu -> on ne devine pas
+    for(const f of new Set([c,...['FR','DE','IT','SP','PT'].map(r=>c.replace('-EN','-'+r)),c.replace(/-E(?=\d)/,'-F')]))
+      for(const k of toks){const x=lev(f.replace('-',''),k);if(x<d){d=x;w=f;amb=false}else if(x===d&&f!==w)amb=true}
+    if(d<best){best=d;code=c;as=amb?'':w;tie=false}else if(d===best&&ck(c)!==ck(code))tie=true}
   return best<=2&&!tie?[code,as]:null;
 }
+console.assert(nearCode('LOBFR001',[['LOB-EN001']])[1]==='LOB-FR001'&&nearCode('LOB001',[['LOB-EN001']])[1]===''&&nearCode('LOBEN001',[['LOB-EN001']])[1]==='LOB-EN001','nearCode');
 
 async function tick(){
   const src=window.__testFrame||(v.videoWidth?v:null); // __testFrame : image fixe pour les essais sans caméra
@@ -255,46 +261,56 @@ async function tick(){
     if(hit&&hit[0]===lastKey)seen++;else{lastKey=hit?hit[0]:'';seen=hit?1:0}
     if(img&&cand&&cand.id===img)cand.n++;else cand=img?{id:img,n:1,since:now}:null;
     // a) le code lu et l'illustration désignent la même carte : validé tout de suite
-    if(hit&&ids.includes(top)){if(top!==lock){setLock(top);found(hit[1],hit[2].filter(e=>e[5]===top))}}
+    if(hit&&ids.includes(top)){if(top!==lock){setLock(top);await found(hit[1],hit[2].filter(e=>e[5]===top))}}
     // b) code seul (illustration non reconnue) : il faut le lire deux fois de suite
-    else if(hit&&!img){if(seen>=2&&!ids.includes(lock)){setLock(ids[0]);found(hit[1],hit[2])}}
-    // c) illustration nette, vue deux fois de suite : on cherche l'édition parmi celles de cette carte
+    else if(hit&&!img){if(seen>=2&&!ids.includes(lock)){setLock(ids[0]);await found(hit[1],hit[2])}}
+    // c) illustration nette, vue deux fois de suite : la carte est connue ; le code, s'il se lit, ne sert qu'à pré-choisir l'extension
     else if(card&&cand.n>=2&&img!==lock){
       const near=nearCode(t,card[1]),eds=card[1].map(p=>[card[0],...p,img]);
-      if(near){setLock(img);found(near[1],eds.filter(p=>p[1]===near[0]))}
-      else if(now-cand.since>1500){setLock(img); // code illisible, ou code d'une autre carte : on demande
-        hit?ask('Code '+hit[1]+' ou image « '+card[0]+' » : quelle carte ?',[...hit[2],...eds],langOf(t)):ask(card[0]+' : quelle édition ?',eds,langOf(t))}
+      if(near){setLock(img);ask(card[0],eds,langOf(near[1]),near[0])}
+      else if(now-cand.since>1500){setLock(img); // code illisible (lumière, reflet), ou code d'une autre carte : on demande
+        hit?ask('Code '+hit[1]+' ou image « '+card[0]+' » : quelle carte ?',[...hit[2],...eds],langOf(t)):ask(card[0],eds,langOf(t))}
     }
   }catch(e){$('read').textContent='Erreur de lecture : '+e.message}
   finally{busy=false}
 }
 
 // ---------- carte reconnue : une fenêtre par-dessus la vidéo, un seul geste pour l'ajouter ----------
-function found(read,hits){
+async function found(read,hits){
   const en=read.replace(/-(FR|DE|IT|SP|PT)(?=.)/,'-EN').replace(/-[FGISP](?=\d)/,'-E');
-  const opts=new Map; // une option par carte + rareté, en préférant la référence lue (ou son équivalent -EN)
-  for(const o of hits){const id=o[0]+'|'+o[2],x=opts.get(id);if(!x||o[1]===read||o[1]===en&&x[1]!==read)opts.set(id,o)}
-  const o=[...opts.values()].sort((a,b)=>RANK.indexOf(a[2])-RANK.indexOf(b[2])); // de la moins rare à la plus rare
-  ask(o.length===1?o[0][0]:(o.every(x=>x[5]===o[0][5])?o[0][0]+' — ':'')+read+' : quelle rareté ?',o,langOf(read));
+  const x=hits.find(h=>h[1]===read)||hits.find(h=>h[1]===en)||hits[0],id=x[5]; // l'édition dont le code est celui lu (ou son équivalent anglais)
+  if(!hits.every(h=>h[5]===id))return ask(read+' : quelle carte ?',hits,langOf(read)); // un même code pour plusieurs cartes
+  const card=await loadCard(id).catch(()=>null); // toutes les extensions de la carte, celle du code lu déjà choisie
+  ask(x[0],card?card[1].map(p=>[card[0],...p,id]):hits,langOf(read),x[1]);
 }
 // image de la carte : petites copies rangées à côté de la page (i/<identifiant>.webp) ; absente -> on affiche sans
 const pic=(id,lazy)=>id?`<img src="i/${+id}.webp" alt="" width="120" height="175"${lazy?' loading="lazy"':''} onerror="this.hidden=true">`:'';
 const langOpts=sel=>Object.entries(LANGS).map(([k,n])=>`<option value="${k}"${k===sel?' selected':''}>${n}</option>`).join('');
-// o : [[nom, code, rareté, prix bas, prix haut, id carte], …] ; lg : langue lue sur la carte si elle l'a été.
-// L'état et la langue sont déjà remplis (ceux de la carte précédente) : une seule édition -> « Ajouter », plusieurs -> toucher la bonne l'ajoute.
-function ask(title,o,lg){
-  const A=$('ask'),one=o.length===1,same1=o.every(x=>x[5]===o[0][5]);let e=lastE;
+// o : [[nom, code, rareté, prix bas, prix haut, id carte], …] ; lg : langue lue sur la carte ('' = pas lue) ; sel : code de l'extension lu sur la carte ('' = pas lu).
+// Une seule carte (reconnue par son illustration) : on choisit sa langue et son extension, puis toucher une rareté l'ajoute. Le prix est celui de l'extension + rareté.
+function ask(title,o,lg,sel=''){
+  const A=$('ask'),same1=o.every(x=>x[5]===o[0][5]);let e=lastE;
+  o=[...o].sort((a,b)=>(same1&&(a[1]>b[1])-(a[1]<b[1]))||RANK.indexOf(a[2])-RANK.indexOf(b[2])); // par extension, puis de la moins rare à la plus rare
+  const codes=same1?[...new Set(o.map(x=>x[1]))]:[];if(!codes.includes(sel))sel='';
   if(!A.open)try{navigator.vibrate(80)}catch(_){}
   paused=true;
-  A.innerHTML=`<header>${same1?pic(o[0][5]):''}<span><b>${esc(title)}</b>${one?`<small>${esc(o[0][1]+' · '+o[0][2])} · ${money(o[0][3],o[0][4])}</small>`:''}</span></header>
+  A.innerHTML=`<header>${same1?pic(o[0][5]):''}<span><b>${esc(title)}</b></span></header>
 <div><div class="lab"><span>État</span><b id="aE"></b></div><div class="chips">${[5,4,3,2,1].map(n=>`<button data-e="${n}" aria-label="${n} sur 5, ${ETAT[n]}">${n}</button>`).join('')}</div></div>
-<label class="lab">Langue<select id="aL">${langOpts(lg||lastL)}</select></label><small style="display:block">État et langue sont retenus pour les cartes suivantes.</small>`
-    +(one?'<button class="go" data-o="0">Ajouter</button>':'<div class="opts">'+o.map((x,i)=>`<button data-o="${i}">${same1?'':pic(x[5])}<span>${esc((same1?'':x[0]+' · ')+x[1]+' · '+x[2])}</span><span>${money(x[3],x[4])}</span></button>`).join('')+'</div>')
-    +'<button data-x>Ignorer cette carte</button>';
+<label class="lab">Langue<select id="aL">${langOpts(lg||lastL)}</select></label>
+${codes.length>1?'<label class="lab">Extension<select id="aS"></select></label><small style="display:block">Matricule imprimé sous l\'illustration, à droite.</small>':''}
+<div class="opts" id="aO"></div><button data-x>Ignorer cette carte</button>`;
   const chip=()=>{for(const b of A.querySelectorAll('[data-e]'))b.setAttribute('aria-pressed',+b.dataset.e===e);$('aE').textContent=e+' – '+ETAT[e]};chip();
+  // matricules affichés dans la langue choisie ; une extension choisie -> seulement ses raretés
+  const draw=()=>{const l=$('aL').value,s=$('aS');
+    if(s)s.innerHTML=`<option value="">Toutes (${codes.length})</option>`+codes.map(c=>`<option value="${esc(c)}"${c===sel?' selected':''}>${esc(loc(c,l))}</option>`).join('');
+    const vis=o.map((x,i)=>[x,i]).filter(([x])=>!s||!sel||x[1]===sel),lab=x=>esc((same1?'':x[0]+' · ')+loc(x[1],l)+' · '+x[2]);
+    $('aO').innerHTML=vis.length===1?`<button class="go" data-o="${vis[0][1]}">Ajouter · ${lab(vis[0][0])} · ${money(vis[0][0][3],vis[0][0][4])}</button>`
+      :vis.map(([x,i])=>`<button data-o="${i}">${same1?'':pic(x[5])}<span>${lab(x)}</span><span>${money(x[3],x[4])}</span></button>`).join('')};
+  draw();
+  A.onchange=ev=>{if(ev.target.id==='aS')sel=ev.target.value;else{lastL=ev.target.value;localStorage.setItem('ygo-lang2',lastL)}draw()};
   A.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;
     if(b.dataset.e){e=+b.dataset.e;return chip()}
-    if(b.dataset.o){lastE=e;lastL=$('aL').value;localStorage.setItem('ygo-etat',e);localStorage.setItem('ygo-lang',lastL);add(o[+b.dataset.o],e,lastL)}
+    if(b.dataset.o){lastE=e;localStorage.setItem('ygo-etat',e);add(o[+b.dataset.o],e,$('aL').value)}
     A.close()};
   A.onclose=()=>{paused=false;lockSeen=Date.now()}; // aussi quand on ferme avec Retour / Échap
   if(!A.open)A.showModal();
@@ -305,7 +321,7 @@ function add([n,s,r,lo,hi,id],e,l){
   if(it){it.q++;list.splice(list.indexOf(it),1)}else it={k:uid(),n,s,r,lo,hi,q:1,id,e,b:cur,l};
   list.unshift(it);lastAdd=it;sess.n++;sess.v+=lo; // la dernière scannée toujours en tête
   // confirmation sur la vidéo, là où on regarde : image de la carte comprise, ce qui a été ajouté, et de quoi se raviser
-  $('toast').innerHTML=`${pic(id)}<span><b>✓ ${esc(n)}</b><small>${esc(s)} · ${esc(r)} · état ${e}/5 · ${money(lo,hi)}</small></span><button>Annuler</button>`;
+  $('toast').innerHTML=`${pic(id)}<span><b>✓ ${esc(n)}</b><small>${esc(loc(s,l))} · ${esc(r)} · état ${e}/5 · ${money(lo,hi)}</small></span><button>Annuler</button>`;
   $('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{$('toast').hidden=true},5000);
   save();
 }
@@ -370,7 +386,7 @@ $('per').innerHTML=PERS.map(([w,t])=>`<button data-w="${w}" aria-pressed="${w===
 const t0=()=>Math.max(0,DATES.length-1-PER);
 function render(){
   if(tab!=='coll')return;
-  const q=nk($('q').value),fb=$('fbox').value,vis=list.filter(it=>(!fb||it.b===fb)&&(!q||nk(it.n+it.s).includes(q)));
+  const q=nk($('q').value),fb=$('fbox').value,vis=list.filter(it=>(!fb||it.b===fb)&&(!q||nk(it.n+it.s+loc(it.s,it.l)).includes(q)));
   let tot=0,nb=0;for(const it of vis){tot+=it.lo*it.q;nb+=it.q}
   $('tEur').textContent=eur(tot);$('tNb').textContent=nb+' carte'+(nb>1?'s':'')+(fb?' · '+fb:'')+(q?' · recherche':'');
   $('ren').hidden=!fb;CHG.clear();$('tChg').textContent='';$('per').hidden=!vis.length||!DATES;
@@ -386,7 +402,7 @@ function render(){
       +'. Pointillé : estimation, d\'après l\'évolution des prix américains (TCGplayer, cartes anglaises).'+(flat?' '+flat+' carte'+(flat>1?'s':'')+' sans historique : comptée'+(flat>1?'s':'')+' au prix d\'aujourd\'hui.':'');
   }
   const cmp=SORT[$('sort').value],rows=cmp?[...vis].sort(cmp):vis; // sinon : dans l'ordre du scan, la dernière en haut
-  $('list').innerHTML=rows.slice(0,limit).map(it=>`<button class="row" data-k="${esc(it.k)}"><span>${pic(it.id,1)}</span><span>${esc(it.n)}${it.ph?' 📷':''}<small>${esc(it.s)} · ${esc(it.r)} · état ${it.e}/5 · ${esc(it.b)} · ${it.l}</small></span><span>×${it.q}</span><span class="p">${it.lo?eur(it.lo*it.q):'—'}${CHG.has(it.k)?'<small>'+pct(CHG.get(it.k))+'</small>':''}</span></button>`).join('');
+  $('list').innerHTML=rows.slice(0,limit).map(it=>`<button class="row" data-k="${esc(it.k)}"><span>${pic(it.id,1)}</span><span>${esc(it.n)}${it.ph?' 📷':''}<small>${esc(loc(it.s,it.l))} · ${esc(it.r)} · état ${it.e}/5 · ${esc(it.b)} · ${it.l}</small></span><span>×${it.q}</span><span class="p">${it.lo?eur(it.lo*it.q):'—'}${CHG.has(it.k)?'<small>'+pct(CHG.get(it.k))+'</small>':''}</span></button>`).join('');
   $('more').hidden=rows.length<=limit;
   $('foot').textContent='Prix : tendance Cardmarket par édition, toutes langues et tous états confondus'+(DAY?', relevée le '+frd(DAY):'')+'. Quand une édition existe en plusieurs versions, c\'est la moins chère qui est comptée. Ta collection est enregistrée sur cet appareil : sauvegarde-la dans un fichier de temps en temps.';
 }
@@ -401,12 +417,14 @@ $('list').onclick=e=>{const b=e.target.closest('.row');if(b)fiche(b.dataset.k)};
 // ---------- fiche d'une carte : tout se corrige ici ----------
 async function fiche(k){
   const it=list.find(x=>x.k===k),F=$('fiche');if(!it)return F.close();
-  const card=await loadCard(it.id).catch(()=>null),eds=card?card[1].filter(p=>p[0]===it.s):[]; // les raretés qui existent pour ce code
+  const card=await loadCard(it.id).catch(()=>null),all=card?card[1]:[],eds=all.filter(p=>p[0]===it.s); // les raretés qui existent pour ce code
   if(!eds.some(p=>p[1]===it.r))eds.unshift([it.s,it.r,it.lo,it.hi]);
+  const codes=[...new Set([it.s,...all.map(p=>p[0])])].sort(); // les extensions où cette carte existe
   const own=it.ph?await getPh(it.k):null,url=own?URL.createObjectURL(own):'',s=DATES&&serie(hist(it),DATES.length);
   URL.revokeObjectURL(F.dataset.u||'');F.dataset.u=url; // l'adresse temporaire de la photo précédente ne sert plus
-  F.innerHTML=`<header>${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id)}<span><b>${esc(it.n)}</b><small>${esc(it.s)}</small><b>${money(it.lo,it.hi)}</b><small>${s?pct(s[t0()]?s[s.length-1]/s[t0()]-1:0)+' depuis le '+frd(DATES[t0()]):''}</small></span></header>
+  F.innerHTML=`<header>${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id)}<span><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))}</small><b>${money(it.lo,it.hi)}</b><small>${s?pct(s[t0()]?s[s.length-1]/s[t0()]-1:0)+' depuis le '+frd(DATES[t0()]):''}</small></span></header>
 <div id="fChart" class="chart"></div>
+<label class="lab">Extension<select data-f="s">${codes.map(c=>`<option value="${esc(c)}"${c===it.s?' selected':''}>${esc(loc(c,it.l))}</option>`).join('')}</select></label>
 <label class="lab">Rareté<select data-f="r">${eds.map(p=>`<option${p[1]===it.r?' selected':''}>${esc(p[1])}</option>`).join('')}</select></label>
 <label class="lab">État<select data-f="e">${[5,4,3,2,1].map(n=>`<option value="${n}"${n===it.e?' selected':''}>${n} – ${ETAT[n]}</option>`).join('')}</select></label>
 <label class="lab">Boîte<select data-f="b">${boxOpts(it.b)}</select></label>
@@ -422,6 +440,8 @@ async function fiche(k){
   F.onchange=async e=>{const t=e.target,f=t.dataset.f;
     if(t.type==='file'){if(t.files[0]){await putPh(it.k,await shrink(t.files[0]));it.ph=1}}
     else if(f==='r'){const p=eds.find(p=>p[1]===t.value);it.r=p[1];it.lo=p[2];it.hi=p[3]}
+    else if(f==='s'){const ps=all.filter(p=>p[0]===t.value),p=ps.find(p=>p[1]===it.r)||ps[0]; // même rareté si elle existe dans cette extension
+      [it.s,it.r,it.lo,it.hi]=p;await loadHistory().catch(()=>{})}
     else if(f==='e')it.e=+t.value;
     else if(f==='b')it.b=t.value!=='+'?t.value:newBox()||it.b;
     else if(f==='l')it.l=t.value;
