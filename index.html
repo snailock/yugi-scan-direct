@@ -249,7 +249,7 @@ console.assert(nearCode('LOBFR001',[['LOB-EN001']])[1]==='LOB-FR001'&&nearCode('
 
 async function tick(){
   const src=window.__testFrame||(v.videoWidth?v:null); // __testFrame : image fixe pour les essais sans caméra
-  if(busy||paused||tab!=='scan'||!worker||!IDX||!src||document.activeElement===$('manC'))return; // pas de fenêtre pendant qu'on tape un matricule
+  if(busy||paused||tab!=='scan'||!IDX||!src||document.activeElement===$('manC'))return; // pas de fenêtre pendant qu'on tape un matricule
   busy=true;
   try{
     const W=src.videoWidth||src.width,H=src.videoHeight||src.height,g=cardRect(W,H);
@@ -261,7 +261,7 @@ async function tick(){
     // 2) code : bande sous l'illustration, côté droit (cadre jaune)
     const sx=g.x+g.w*.40,sy=g.y+g.h*.67,sw=g.w*.58,sh=g.h*.12,k=Math.max(1,Math.min(3,900/sw));
     cv.width=sw*k;cv.height=sh*k;ctx.drawImage(src,sx,sy,sw,sh,0,0,cv.width,cv.height);
-    const {data:{text}}=await worker.recognize(cv);
+    const {data:{text}}=worker?await worker.recognize(cv):{data:{text:''}}; // lecture du matricule pas encore prête : l'illustration seule
     const t=text.toUpperCase().replace(/[^A-Z0-9\- ]+/g,' ').trim(),hit=await findKey(t);
     const ids=hit?hit[2].map(e=>e[5]):[],card=img?await loadCard(img):null,now=Date.now();
     $('read').textContent='Lu : '+(t.slice(0,30)||'—')+(hit?' → '+hit[1]:'')+' · image : '+(card?card[0]:'—')+dist;
@@ -491,13 +491,14 @@ $('load').onchange=async e=>{
 };
 
 // ---------- onglets, caméra, démarrage ----------
+const MSG='Place la carte dans le cadre blanc : l\'illustration et le code (cadre jaune) sont analysés.';
 async function camOn(){
   if(v.srcObject)return;
   try{
     const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
     if(tab!=='scan'||v.srcObject)return s.getTracks().forEach(t=>t.stop()); // on a changé d'onglet entre-temps
     v.srcObject=s;await v.play();camCtl(s);place();
-    say('Place la carte dans le cadre blanc : l\'illustration et le code (cadre jaune) sont analysés.');
+    say(MSG+(worker?'':' Lecture du matricule en chargement : en attendant, l\'illustration suffit.'));
   }catch(e){say('Caméra indisponible ('+(e&&e.message||e)+'). Ouvre cette page en https sur ton téléphone et autorise la caméra.')}
 }
 // mise au point : toucher l'image la fait sur ce point ; curseurs « Mise au point » et « Zoom » si le téléphone les propose
@@ -536,9 +537,11 @@ async function init(){
   const ix=await getJ('d/_index.json');IDX=new Set(ix.p);DAY=ix.d;
   // empreintes des illustrations (500 Ko) : chargées en arrière-plan, en attendant le scan marche avec le code seul
   fetch('h.bin').then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>{HDB=new Uint32Array(b)}).catch(()=>{});
-  say('Chargement de la lecture de texte…');
-  worker=await Tesseract.createWorker('eng');
-  await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',tessedit_pageseg_mode:'6'});
+  // lecture du matricule (Tesseract, ~7 Mo la première fois, puis gardé sur l'appareil) : en arrière-plan.
+  // La caméra, l'illustration et le matricule tapé à la main marchent sans l'attendre.
+  (window.Tesseract?Tesseract.createWorker('eng'):Promise.reject(new Error('script non chargé')))
+    .then(async w=>{await w.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',tessedit_pageseg_mode:'6'});worker=w;if(v.srcObject)say(MSG)})
+    .catch(e=>{$('read').textContent='Lecture du matricule indisponible ('+(e&&e.message||e)+') : reconnaissance par l\'illustration seule.'});
   if(tab==='scan')await camOn();
   setInterval(tick,300);
 }
