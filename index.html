@@ -69,6 +69,7 @@ table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;
 <div class="w">
   <section id="scan">
     <div class="bar"><label for="box">Ranger dans</label><select id="box"></select></div>
+    <div class="seg" id="mode" role="group" aria-label="Ce que le scanner regarde"><button data-m="all">Carte entière</button><button data-m="code">Matricule seul</button></div>
     <p id="msg" role="status">Chargement…</p>
     <div id="cam"><video id="v" playsinline muted autoplay></video><div id="guide"><div id="band"></div></div><div id="toast" role="status" hidden></div><div id="ring" hidden></div></div>
     <div id="ctl"></div>
@@ -176,7 +177,7 @@ const loadCard=id=>once('c'+id%512,()=>getJ('c/'+id%512+'.json')).then(b=>b[id])
 // rectangle de la carte (cadre blanc) dans l'image de la caméra, en pixels ; carte 59 × 86 mm
 function cardRect(w,h){let gw=.8*w,gh=gw*86/59;if(gh>.92*h){gh=.92*h;gw=gh*59/86}return{x:(w-gw)/2,y:(h-gh)/2,w:gw,h:gh}}
 function place(){const w=v.videoWidth,h=v.videoHeight;if(!w)return;const g=cardRect(w,h),s=$('guide').style;
-  $('cam').style.maxWidth=Math.max(220,Math.round((innerHeight-250-52*$('ctl').querySelectorAll('.lab').length)*w/h))+'px'; // toute l'image et ses curseurs tiennent à l'écran, sans faire défiler
+  $('cam').style.maxWidth=Math.max(220,Math.round((innerHeight-302-52*$('ctl').querySelectorAll('.lab').length)*w/h))+'px'; // toute l'image et ses curseurs tiennent à l'écran, sans faire défiler
   s.left=100*g.x/w+'%';s.top=100*g.y/h+'%';s.width=100*g.w/w+'%';s.height=100*g.h/h+'%'}
 
 // ---------- reconnaissance de l'illustration : même calcul que hashdb.py, à garder identique ----------
@@ -255,7 +256,7 @@ async function tick(){
     const W=src.videoWidth||src.width,H=src.videoHeight||src.height,g=cardRect(W,H);
     // 1) illustration : top = carte la plus ressemblante, img = la même si la ressemblance est nette
     let top=0,img=0,dist='';
-    if(HDB){const t0=performance.now();integral(src,g);
+    if(HDB&&MODE==='all'){const t0=performance.now();integral(src,g); // « Matricule seul » : on ne regarde pas l'illustration
       JIT.forEach(([s,ox,oy],j)=>hashAt(MX+(CW-CW*s)/2+ox*CW,MY+(CH-CH*s)/2+oy*CH,CW*s,CH*s,HASH,j*8));
       const [id,d,d2]=matchImg();top=id;if(d<=TD&&d2-d>=TM)img=id;dist=' ('+d+'/'+d2+', '+Math.round(performance.now()-t0)+' ms)'}
     // 2) code : bande sous l'illustration, côté droit (cadre jaune)
@@ -491,14 +492,20 @@ $('load').onchange=async e=>{
 };
 
 // ---------- onglets, caméra, démarrage ----------
+// deux façons de scanner : carte entière (illustration + matricule) ou matricule seul (lu deux fois de suite pour être sûr)
+let MODE=localStorage.getItem('ygo-mode')==='code'?'code':'all';
 const MSG='Place la carte dans le cadre blanc : l\'illustration et le code (cadre jaune) sont analysés.';
+const msgNow=()=>MODE==='code'?(worker?'Mets le matricule de la carte dans le cadre jaune.':'Lecture du matricule en chargement… Si ça dure, verrouille puis déverrouille le téléphone.')
+  :MSG+(worker?'':' Lecture du matricule en chargement : en attendant, l\'illustration suffit.');
+const modeBtns=()=>{for(const b of $('mode').children)b.setAttribute('aria-pressed',b.dataset.m===MODE)};modeBtns();
+$('mode').onclick=e=>{const b=e.target.closest('button');if(!b)return;MODE=b.dataset.m;localStorage.setItem('ygo-mode',MODE);cand=null;lastKey='';seen=0;modeBtns();if(v.srcObject)say(msgNow())};
 async function camOn(){
   if(v.srcObject)return;
   try{
     const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
     if(tab!=='scan'||v.srcObject)return s.getTracks().forEach(t=>t.stop()); // on a changé d'onglet entre-temps
     v.srcObject=s;await v.play();camCtl(s);place();
-    say(MSG+(worker?'':' Lecture du matricule en chargement : en attendant, l\'illustration suffit.'));
+    say(msgNow());
   }catch(e){say('Caméra indisponible ('+(e&&e.message||e)+'). Ouvre cette page en https sur ton téléphone et autorise la caméra.')}
 }
 // mise au point : toucher l'image la fait sur ce point ; curseurs « Mise au point » et « Zoom » si le téléphone les propose
@@ -540,7 +547,7 @@ async function init(){
   // lecture du matricule (Tesseract, ~7 Mo la première fois, puis gardé sur l'appareil) : en arrière-plan.
   // La caméra, l'illustration et le matricule tapé à la main marchent sans l'attendre.
   (window.Tesseract?Tesseract.createWorker('eng'):Promise.reject(new Error('script non chargé')))
-    .then(async w=>{await w.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',tessedit_pageseg_mode:'6'});worker=w;if(v.srcObject)say(MSG)})
+    .then(async w=>{await w.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',tessedit_pageseg_mode:'6'});worker=w;if(v.srcObject)say(msgNow())})
     .catch(e=>{$('read').textContent='Lecture du matricule indisponible ('+(e&&e.message||e)+') : reconnaissance par l\'illustration seule.'});
   if(tab==='scan')await camOn();
   setInterval(tick,300);
