@@ -19,22 +19,31 @@ video{width:100%;height:auto;display:block}
 #dbg canvas{width:45%;height:auto;border:1px solid var(--line);border-radius:4px}
 button{font:600 16px system-ui,sans-serif;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-align:start}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-#ask{display:grid;gap:8px;margin:10px 0;padding:12px;border:2px solid var(--gold);border-radius:12px}
-#ask b{font-size:18px}#ask button{display:flex;justify-content:space-between;gap:10px;width:100%}
-#ask div{display:grid;gap:8px;max-height:46vh;overflow:auto}
+#ask{border:2px solid var(--gold);border-radius:14px;background:var(--bg);color:var(--ink);padding:14px;width:min(520px,94vw);max-height:94dvh}
+#ask[open]{display:grid;gap:10px}#ask::backdrop{background:#000c}
+#ask header{display:flex;gap:12px;align-items:center}#ask header img{flex:none;width:120px;height:auto;border-radius:6px}#toast img,#ask button img{flex:none}
+#ask b{font-size:18px;display:block}#ask header small{display:block;color:var(--soft);margin:2px 0 8px}#ask button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%}
+#ask button img{width:34px;height:auto;border-radius:3px}#ask button span:first-of-type{flex:1}
+#ask div{max-height:42dvh;overflow:auto}#ask div button{margin-bottom:8px} /* pas de grille ici : avec une hauteur maximale elle écrase les lignes à 44 px */
+#toast{position:absolute;left:8px;right:8px;top:8px;display:flex;gap:10px;align-items:center;padding:6px 10px 6px 6px;background:#000d;border:2px solid var(--gold);border-radius:10px;line-height:1.3}
+#toast img{width:52px;height:auto;border-radius:4px}#toast b{display:block}#toast small{color:var(--soft)}
 .tot{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin:14px 0 6px}.tot b{font-size:28px;color:var(--gold)}.tot button{margin-inline-start:auto;min-height:36px;font-size:14px}
-.row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
-.row small{display:block;font-size:13px;color:var(--soft)}.row .p{font-weight:600;white-space:nowrap}.row button{min-height:36px;padding:0 12px}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto auto;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
+.row img{width:44px;height:auto;border-radius:3px;display:block}
+.sort{display:flex;gap:8px;align-items:center;margin:0 0 6px;color:var(--soft)}
+select{font:16px system-ui,sans-serif;min-height:40px;padding:0 8px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.row small{display:block;font-size:13px;color:var(--soft)}.row .p{font-weight:600;text-align:end;max-width:96px}.row button{min-height:36px;padding:0 12px}
 </style>
 </head>
 <body>
 <div class="w">
   <h1>Scan en direct <small>prototype</small></h1>
   <p id="msg" role="status">Chargement…</p>
-  <div id="cam"><video id="v" playsinline muted autoplay></video><div id="guide"><div id="band"></div></div></div>
+  <div id="cam"><video id="v" playsinline muted autoplay></video><div id="guide"><div id="band"></div></div><div id="toast" role="status" hidden></div></div>
   <div id="dbg"><canvas id="cv" width="10" height="10" aria-label="Zone lue par l'appli"></canvas><span id="read">Lu : —</span></div>
-  <div id="ask" hidden></div>
+  <dialog id="ask"></dialog>
   <div class="tot"><b id="tEur">0,00 €</b><span id="tNb">0 carte</span><button id="clear">Vider la liste</button></div>
+  <label class="sort">Trier par <select id="sort"><option value="">Dernières scannées</option><option value="r">Rareté</option><option value="p">Prix</option><option value="n">Nom</option></select></label>
   <div id="list"></div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
@@ -166,10 +175,10 @@ async function tick(){
     else if(hit&&!img){if(seen>=2&&!ids.includes(lock)){setLock(ids[0]);found(hit[1],hit[2])}}
     // c) illustration nette, vue deux fois de suite : on cherche l'édition parmi celles de cette carte
     else if(card&&cand.n>=2&&img!==lock){
-      const code=nearCode(t,card[1]),eds=card[1].map(p=>[card[0],...p]);
+      const code=nearCode(t,card[1]),eds=card[1].map(p=>[card[0],...p,img]);
       if(code){setLock(img);found(code,eds.filter(p=>p[1]===code))}
       else if(now-cand.since>1500){setLock(img); // code illisible, ou code d'une autre carte : on demande
-        hit?ask('Code '+hit[1]+' ou image « '+card[0]+' » : quelle carte ?',[...hit[2].map(e=>e.slice(0,5)),...eds]):ask(card[0]+' : quelle édition ?',eds)}
+        hit?ask('Code '+hit[1]+' ou image « '+card[0]+' » : quelle carte ?',[...hit[2],...eds]):ask(card[0]+' : quelle édition ?',eds)}
     }
   }catch(e){$('read').textContent='Erreur de lecture : '+e.message}
   finally{busy=false}
@@ -181,30 +190,54 @@ function found(read,hits){
   const opts=new Map; // une option par carte + rareté, en préférant la référence lue (ou son équivalent -EN)
   for(const o of hits){const id=o[0]+'|'+o[2],x=opts.get(id);if(!x||o[1]===read||o[1]===en&&x[1]!==read)opts.set(id,o)}
   const o=[...opts.values()];
-  if(o.length===1){try{navigator.vibrate(80)}catch(e){}return add(o[0])}
-  ask((o.every(x=>x[0]===o[0][0])?o[0][0]+' — ':'')+read+' : quelle rareté ?',o);
+  if(o.length===1)return etat(o[0]);
+  ask((o.every(x=>x[5]===o[0][5])?o[0][0]+' — ':'')+read+' : quelle rareté ?',o);
 }
-function ask(title,o){ // o : [[nom, code, rareté, prix bas, prix haut], …]
-  try{navigator.vibrate(80)}catch(e){}
+// image de la carte : petites copies rangées à côté de la page (i/<identifiant>.webp) ; absente -> on affiche sans
+const pic=(id,lazy)=>id?`<img src="i/${+id}.webp" alt="" width="120" height="175"${lazy?' loading="lazy"':''} onerror="this.hidden=true">`:'';
+// fenêtre par-dessus la vidéo (visible sans faire défiler) : en-tête, choix, « Ignorer ». pick(i) renvoie true s'il enchaîne sur une autre question.
+function sheet(head,items,pick){
+  const A=$('ask');
+  if(!A.open)try{navigator.vibrate(80)}catch(e){}
   paused=true;
-  const same=o.every(x=>x[0]===o[0][0]);
-  $('ask').innerHTML=`<b>${esc(title)}</b><div>`+o.map((x,i)=>`<button data-i="${i}"><span>${esc((same?'':x[0]+' · ')+x[1]+' · '+x[2])}</span><span>${money(x[3],x[4])}</span></button>`).join('')+'</div><button data-i="-1">Ignorer cette carte</button>';
-  $('ask').hidden=false;
-  $('ask').onclick=e=>{const b=e.target.closest('button');if(!b)return;
-    $('ask').hidden=true;paused=false;lockSeen=Date.now();if(+b.dataset.i>=0)add(o[+b.dataset.i])};
+  A.innerHTML=`<header>${head}</header><div>`+items.map((x,i)=>`<button data-i="${i}">${x}</button>`).join('')+'</div><button data-i="-1">Ignorer cette carte</button>';
+  A.onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;if(i<0||!pick(i))A.close()};
+  A.onclose=()=>{paused=false;lockSeen=Date.now()}; // aussi quand on ferme avec Retour / Échap
+  if(!A.open)A.showModal();
 }
-function add([n,s,r,lo,hi]){
-  const it=list.find(x=>x.n===n&&x.s===s&&x.r===r);
-  if(it)it.q++;else list.unshift({n,s,r,lo,hi,q:1});
-  say('Ajoutée : '+n+' · '+r);save();
+function ask(title,o){ // o : [[nom, code, rareté, prix bas, prix haut, id carte], …]
+  const same=o.every(x=>x[5]===o[0][5]);
+  sheet((same?pic(o[0][5]):'')+`<b>${esc(title)}</b>`,
+    o.map(x=>`${same?'':pic(x[5])}<span>${esc((same?'':x[0]+' · ')+x[1]+' · '+x[2])}</span><span>${money(x[3],x[4])}</span>`),
+    i=>(etat(o[i]),true));
+}
+const ETAT=['','Abîmée','Jouée, usée','Bon état','Très bon état','Comme neuve']; // mêmes notes de 1 à 5 que dans « Ma collection »
+function etat(x){ // dernière question avant l'ajout : l'état de la carte
+  sheet(pic(x[5])+`<span><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])} · ${money(x[3],x[4])}</small><b>Quel état ?</b></span>`,
+    [5,4,3,2,1].map(e=>`<span>${e} – ${ETAT[e]}</span>`),i=>add(x,5-i));
+}
+let toastT;
+function add([n,s,r,lo,hi,id],e){
+  const it=list.find(x=>x.n===n&&x.s===s&&x.r===r&&x.e===e); // même carte dans un autre état = autre ligne
+  if(it)it.q++;else list.unshift({n,s,r,lo,hi,q:1,id,e});
+  // confirmation sur la vidéo, là où on regarde : image de la carte comprise + ce qui a été ajouté
+  $('toast').innerHTML=`${pic(id)}<span><b>✓ ${esc(n)}</b><small>${esc(s)} · ${esc(r)} · état ${e}/5 · ${money(lo,hi)}</small></span>`;
+  $('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{$('toast').hidden=true},5000);
+  save();
 }
 function save(){try{localStorage.setItem('ygo-live2',JSON.stringify(list))}catch(e){}render()}
+// raretés de la moins rare à la plus rare, pour le tri ; inconnue -> à la fin
+const RANK=['Common','Short Print','Super Short Print','Normal Parallel Rare','Duel Terminal Normal Parallel Rare','Rare','Duel Terminal Rare Parallel Rare','Starfoil','Starfoil Rare','Shatterfoil Rare','Mosaic Rare','Super Rare','Super Parallel Rare','Duel Terminal Super Parallel Rare','Ultra Rare','Ultra Parallel Rare','Duel Terminal Ultra Parallel Rare',"Ultra Rare (Pharaoh's Rare)",'Gold Rare','Premium Gold Rare','Platinum Rare','Secret Rare','Gold Secret Rare','Extra Secret Rare','Prismatic Secret Rare','Platinum Secret Rare','PLatinum Secret Rare','Ultimate Rare','Ghost Rare','Ghost/Gold Rare',"Collector's Rare",'Quarter Century Secret Rare','Starlight Rare','Grand Master Rare'];
+const byName=(a,b)=>a.n.localeCompare(b.n,'fr');
+const SORT={r:(a,b)=>RANK.indexOf(b.r)-RANK.indexOf(a.r)||byName(a,b),p:(a,b)=>b.lo-a.lo||byName(a,b),n:byName};
 function render(){
   let tot=0,nb=0;
-  $('list').innerHTML=list.map((it,i)=>{tot+=it.lo*it.q;nb+=it.q;
-    return`<div class="row"><span>${esc(it.n)}<small>${esc(it.s)} · ${esc(it.r)}</small></span><span>×${it.q}</span><span class="p">${money(it.lo*it.q,it.hi*it.q)}</span><button data-i="${i}" aria-label="Retirer une carte">−</button></div>`}).join('');
+  const rows=list.map((it,i)=>{tot+=it.lo*it.q;nb+=it.q;return[it,i]}),cmp=SORT[$('sort').value];
+  if(cmp)rows.sort((a,b)=>cmp(a[0],b[0])); // sinon : dans l'ordre du scan, la dernière en haut
+  $('list').innerHTML=rows.map(([it,i])=>`<div class="row"><span>${pic(it.id,1)}</span><span>${esc(it.n)}<small>${esc(it.s)} · ${esc(it.r)}${it.e?' · état '+it.e+'/5 – '+ETAT[it.e]:''}</small></span><span>×${it.q}</span><span class="p">${money(it.lo*it.q,it.hi*it.q)}</span><button data-i="${i}" aria-label="Retirer une carte">−</button></div>`).join('');
   $('tEur').textContent=eur(tot);$('tNb').textContent=nb+' carte'+(nb>1?'s':'');
 }
+$('sort').onchange=render;
 $('list').onclick=e=>{const b=e.target.closest('button');if(!b)return;const it=list[+b.dataset.i];if(--it.q<1)list.splice(+b.dataset.i,1);save()};
 $('clear').onclick=()=>{if(!list.length)return;list=[];save();say('Liste vidée.')};
 v.onloadedmetadata=place;addEventListener('resize',place);
