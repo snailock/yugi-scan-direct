@@ -121,6 +121,8 @@ const REG={FR:'FR',F:'FR',EN:'EN',E:'EN',AE:'EN',JP:'JP',J:'JP',DE:'DE',G:'DE',I
 const langOf=c=>{const m=String(c).toUpperCase().match(/-([A-Z]{1,2})\d{3}/);return m&&REG[m[1]]||''}; // LOB-FR001 -> FR
 // La base de prix ne connaît que le matricule anglais : on l'affiche tel qu'il est imprimé dans la langue de la carte.
 const R1={FR:'F',DE:'G',IT:'I',SP:'S',PT:'P'};
+// cartes japonaises / coréennes : reconnues par l'illustration, mais Cardmarket n'en vend presque pas -> prix de la version européenne
+const noteL=l=>(l=({JP:'japonaise',KR:'coréenne'})[l])?'Prix de la version européenne : Cardmarket ne vend presque pas de cartes '+l+'s.':'';
 const loc=(s,l)=>l==='EN'||!(l in LANGS)?s:s.replace('-EN','-'+l).replace(/-E(?=\d)/,'-'+(R1[l]||'E'));
 console.assert(loc('LOB-EN001','FR')==='LOB-FR001'&&loc('LDK2-ENK12','FR')==='LDK2-FRK12'&&loc('DL1-E002','FR')==='DL1-F002'&&loc('AST-070','FR')==='AST-070'&&loc('LOB-EN001','EN')==='LOB-EN001'&&loc('DL1-E002','JP')==='DL1-E002','loc');
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -232,7 +234,7 @@ function nearCode(text,printings){ // -> [code de l'édition, ce code tel qu'il 
   const toks=text.replace(/-/g,'').split(' ').filter(x=>x.length>=5);
   let best=9,code='',as='',tie=false;
   for(const c of new Set(printings.map(p=>p[0]))){let d=9,w=c,amb=false; // amb : deux langues collent aussi bien au texte lu -> on ne devine pas
-    for(const f of new Set([c,...['FR','DE','IT','SP','PT'].map(r=>c.replace('-EN','-'+r)),c.replace(/-E(?=\d)/,'-F')]))
+    for(const f of new Set([c,...['FR','DE','IT','SP','PT','JP','KR'].map(r=>c.replace('-EN','-'+r)),c.replace(/-E(?=\d)/,'-F')]))
       for(const k of toks){const x=lev(f.replace('-',''),k);if(x<d){d=x;w=f;amb=false}else if(x===d&&f!==w)amb=true}
     if(d<best){best=d;code=c;as=amb?'':w;tie=false}else if(d===best&&ck(c)!==ck(code))tie=true}
   return best<=2&&!tie?[code,as]:null;
@@ -296,12 +298,12 @@ function ask(title,o,lg,sel=''){
   paused=true;
   A.innerHTML=`<header>${same1?pic(o[0][5]):''}<span><b>${esc(title)}</b></span></header>
 <div><div class="lab"><span>État</span><b id="aE"></b></div><div class="chips">${[5,4,3,2,1].map(n=>`<button data-e="${n}" aria-label="${n} sur 5, ${ETAT[n]}">${n}</button>`).join('')}</div></div>
-<label class="lab">Langue<select id="aL">${langOpts(lg||lastL)}</select></label>
+<label class="lab">Langue<select id="aL">${langOpts(lg||lastL)}</select></label><small id="aN" style="display:block"></small>
 ${codes.length>1?'<label class="lab">Extension<select id="aS"></select></label><small style="display:block">Matricule imprimé sous l\'illustration, à droite.</small>':''}
 <div class="opts" id="aO"></div><button data-x>Ignorer cette carte</button>`;
   const chip=()=>{for(const b of A.querySelectorAll('[data-e]'))b.setAttribute('aria-pressed',+b.dataset.e===e);$('aE').textContent=e+' – '+ETAT[e]};chip();
   // matricules affichés dans la langue choisie ; une extension choisie -> seulement ses raretés
-  const draw=()=>{const l=$('aL').value,s=$('aS');
+  const draw=()=>{const l=$('aL').value,s=$('aS');$('aN').textContent=noteL(l);$('aN').hidden=!noteL(l);
     if(s)s.innerHTML=`<option value="">Toutes (${codes.length})</option>`+codes.map(c=>`<option value="${esc(c)}"${c===sel?' selected':''}>${esc(loc(c,l))}</option>`).join('');
     const vis=o.map((x,i)=>[x,i]).filter(([x])=>!s||!sel||x[1]===sel),lab=x=>esc((same1?'':x[0]+' · ')+loc(x[1],l)+' · '+x[2]);
     $('aO').innerHTML=vis.length===1?`<button class="go" data-o="${vis[0][1]}">Ajouter · ${lab(vis[0][0])} · ${money(vis[0][0][3],vis[0][0][4])}</button>`
@@ -428,7 +430,7 @@ async function fiche(k){
 <label class="lab">Rareté<select data-f="r">${eds.map(p=>`<option${p[1]===it.r?' selected':''}>${esc(p[1])}</option>`).join('')}</select></label>
 <label class="lab">État<select data-f="e">${[5,4,3,2,1].map(n=>`<option value="${n}"${n===it.e?' selected':''}>${n} – ${ETAT[n]}</option>`).join('')}</select></label>
 <label class="lab">Boîte<select data-f="b">${boxOpts(it.b)}</select></label>
-<label class="lab">Langue<select data-f="l">${langOpts(it.l)}</select></label>
+<label class="lab">Langue<select data-f="l">${langOpts(it.l)}</select></label>${noteL(it.l)?'<small style="display:block">'+noteL(it.l)+'</small>':''}
 <div class="qty"><span>Quantité</span><button data-a="-" aria-label="Une de moins">−</button><b>${it.q}</b><button data-a="+" aria-label="Une de plus">+</button></div>
 <div class="links"><label class="btn">${it.ph?'Changer ma photo':'Ajouter ma photo'}<input class="vh" type="file" accept="image/*"></label>${it.ph?'<button data-a="ph">Retirer ma photo</button>':''}
 <a class="btn" target="_blank" rel="noopener" href="https://www.cardmarket.com/fr/YuGiOh/Products/Search?searchString=${encodeURIComponent(it.n)}">Mettre en vente sur Cardmarket</a></div>
