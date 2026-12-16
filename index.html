@@ -248,6 +248,21 @@ function nearCode(text,printings){ // -> [code de l'édition, ce code tel qu'il 
 }
 console.assert(nearCode('LOBFR001',[['LOB-EN001']])[1]==='LOB-FR001'&&nearCode('LOB001',[['LOB-EN001']])[1]===''&&nearCode('LOBEN001',[['LOB-EN001']])[1]==='LOB-EN001','nearCode');
 
+// Le téléphone peut tuer ou geler le lecteur (veille, mémoire) : sans réponse en 6 s, on continue sans lui et on en relance un
+async function readCode(){
+  if(!worker)return'';
+  const r=await Promise.race([worker.recognize(cv).catch(()=>({data:{text:''}})),new Promise(ok=>setTimeout(ok,6000))]);
+  if(r)return r.data.text;
+  startOCR();return'';
+}
+function startOCR(k=0){ // k : nombre de relances ; un chargement figé (vu sur téléphone) est retenté au bout de 45 s, le premier prêt gagne
+  setTimeout(()=>{if(!worker&&k<3)startOCR(k+1)},45000);
+  if(worker){worker.terminate().catch(()=>{});worker=null;if(v.srcObject)say(msgNow())}
+  (window.Tesseract?Tesseract.createWorker('eng'):Promise.reject(new Error('script non chargé')))
+    .then(async w=>{await w.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',tessedit_pageseg_mode:'6'});if(worker)return w.terminate();worker=w;if(v.srcObject)say(msgNow())})
+    .catch(e=>{$('read').textContent='Lecture du matricule indisponible ('+(e&&e.message||e)+') : reconnaissance par l\'illustration seule.'});
+}
+
 async function tick(){
   const src=window.__testFrame||(v.videoWidth?v:null); // __testFrame : image fixe pour les essais sans caméra
   if(busy||paused||tab!=='scan'||!IDX||!src||document.activeElement===$('manC'))return; // pas de fenêtre pendant qu'on tape un matricule
@@ -262,7 +277,7 @@ async function tick(){
     // 2) code : bande sous l'illustration, côté droit (cadre jaune)
     const sx=g.x+g.w*.40,sy=g.y+g.h*.67,sw=g.w*.58,sh=g.h*.12,k=Math.max(1,Math.min(3,900/sw));
     cv.width=sw*k;cv.height=sh*k;ctx.drawImage(src,sx,sy,sw,sh,0,0,cv.width,cv.height);
-    const {data:{text}}=worker?await worker.recognize(cv):{data:{text:''}}; // lecture du matricule pas encore prête : l'illustration seule
+    const text=await readCode(); // '' tant que la lecture n'est pas prête : l'illustration seule
     const t=text.toUpperCase().replace(/[^A-Z0-9\- ]+/g,' ').trim(),hit=await findKey(t);
     const ids=hit?hit[2].map(e=>e[5]):[],card=img?await loadCard(img):null,now=Date.now();
     $('read').textContent='Lu : '+(t.slice(0,30)||'—')+(hit?' → '+hit[1]:'')+' · image : '+(card?card[0]:'—')+dist;
@@ -499,15 +514,22 @@ const msgNow=()=>MODE==='code'?(worker?'Mets le matricule de la carte dans le ca
   :MSG+(worker?'':' Lecture du matricule en chargement : en attendant, l\'illustration suffit.');
 const modeBtns=()=>{for(const b of $('mode').children)b.setAttribute('aria-pressed',b.dataset.m===MODE)};modeBtns();
 $('mode').onclick=e=>{const b=e.target.closest('button');if(!b)return;MODE=b.dataset.m;localStorage.setItem('ygo-mode',MODE);cand=null;lastKey='';seen=0;modeBtns();if(v.srcObject)say(msgNow())};
+let camN=0,wakeT; // camN : numéro de la dernière demande de caméra ; la réponse à une demande plus ancienne est ignorée
+const camLive=()=>!!v.srcObject&&v.srcObject.getVideoTracks().some(t=>t.readyState==='live');
 async function camOn(){
-  if(v.srcObject)return;
+  if(camLive()){if(v.paused)v.play().catch(()=>{});return}
+  camOff();const n=++camN;
   try{
     const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
-    if(tab!=='scan'||v.srcObject)return s.getTracks().forEach(t=>t.stop()); // on a changé d'onglet entre-temps
-    v.srcObject=s;await v.play();camCtl(s);place();
+    if(n!==camN)return s.getTracks().forEach(t=>t.stop()); // entre-temps : autre onglet, téléphone en veille ou nouvelle demande
+    v.srcObject=s;s.getVideoTracks()[0].onended=wake;await v.play();camCtl(s);place();
     say(msgNow());
-  }catch(e){say('Caméra indisponible ('+(e&&e.message||e)+'). Ouvre cette page en https sur ton téléphone et autorise la caméra.')}
+  }catch(e){if(n===camN)say('Caméra indisponible ('+(e&&e.message||e)+'). Autorise la caméra pour ce site, puis touche le cadre noir pour réessayer.')}
 }
+// Le téléphone coupe la caméra quand on le verrouille ou qu'on change d'appli : on l'éteint nous-mêmes et on la rallume au retour
+const wake=()=>{clearTimeout(wakeT);wakeT=setTimeout(()=>{if(IDX&&tab==='scan'&&!document.hidden)camOn()},300)};
+document.addEventListener('visibilitychange',()=>document.hidden?camOff():wake());
+addEventListener('pageshow',e=>{if(e.persisted)wake()});
 // mise au point : toucher l'image la fait sur ce point ; curseurs « Mise au point » et « Zoom » si le téléphone les propose
 // (Android/Chrome le plus souvent ; l'iPhone ne laisse pas la page régler la mise au point -> seulement le conseil de distance)
 let TR=null,CAP={};
@@ -524,15 +546,15 @@ function camCtl(s){
 $('ctl').oninput=e=>{const k=e.target.dataset.k;if(k)setC(k==='zoom'?{zoom:+e.target.value}:{focusMode:'manual',focusDistance:+e.target.value})};
 $('ctl').onclick=e=>{if(e.target.closest('[data-auto]'))setC({focusMode:'continuous'})};
 let ringT;
-$('cam').onclick=e=>{const fm=CAP.focusMode||[];if(e.target.closest('#toast')||!TR||!fm.length)return;
+$('cam').onclick=e=>{const fm=CAP.focusMode||[];if(e.target.closest('#toast'))return;if(!camLive()){if(IDX)camOn();return}if(!TR||!fm.length)return;
   const r=v.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
   setC({pointsOfInterest:[{x,y}],focusMode:fm.includes('single-shot')?'single-shot':'continuous'});
   const g=$('ring');g.style.left=100*x+'%';g.style.top=100*y+'%';g.hidden=false;clearTimeout(ringT);ringT=setTimeout(()=>{g.hidden=true},800)};
-function camOff(){TR=null;if(v.srcObject){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null}} // pas de caméra allumée pour rien
+function camOff(){camN++;TR=null;if(v.srcObject){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null}} // pas de caméra allumée pour rien
 function show(t){
   tab=t;$('scan').hidden=t!=='scan';$('coll').hidden=t!=='coll';
   for(const b of $('tabs').children)b.dataset.t===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
-  if(t==='scan'){if(worker)camOn()}
+  if(t==='scan'){if(IDX)camOn()}
   else{camOff();render();loadHistory().then(render,()=>{$('chart').dataset.err='Historique des prix indisponible pour le moment (connexion ?).';render()})}
 }
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.t!==tab)show(b.dataset.t)};
@@ -543,16 +565,14 @@ async function init(){
   say('Chargement de la liste des sets…');
   const ix=await getJ('d/_index.json');IDX=new Set(ix.p);DAY=ix.d;
   // empreintes des illustrations (500 Ko) : chargées en arrière-plan, en attendant le scan marche avec le code seul
-  fetch('h.bin').then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>{HDB=new Uint32Array(b)}).catch(()=>{});
+  const loadH=()=>fetch('h.bin').then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>{HDB=new Uint32Array(b)}).catch(()=>setTimeout(loadH,5000));loadH();
   // lecture du matricule (Tesseract, ~7 Mo la première fois, puis gardé sur l'appareil) : en arrière-plan.
   // La caméra, l'illustration et le matricule tapé à la main marchent sans l'attendre.
-  (window.Tesseract?Tesseract.createWorker('eng'):Promise.reject(new Error('script non chargé')))
-    .then(async w=>{await w.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',tessedit_pageseg_mode:'6'});worker=w;if(v.srcObject)say(msgNow())})
-    .catch(e=>{$('read').textContent='Lecture du matricule indisponible ('+(e&&e.message||e)+') : reconnaissance par l\'illustration seule.'});
+  startOCR();
+  setInterval(tick,300); // avant la caméra : une caméra qui tarde ne doit pas empêcher le scan de démarrer
   if(tab==='scan')await camOn();
-  setInterval(tick,300);
 }
-init().catch(e=>say('Erreur au démarrage : '+e.message));
+const start=()=>init().catch(e=>{say('Erreur au démarrage : '+e.message+'. Nouvel essai dans 5 secondes…');setTimeout(start,5000)});start();
 }
 </script>
 </body>
