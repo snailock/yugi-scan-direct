@@ -100,10 +100,11 @@ table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;
 </nav>
 <dialog id="ask"></dialog>
 <dialog id="fiche"></dialog>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
+// réglages retenus sur l'appareil : une mémoire pleine ou interdite ne doit jamais bloquer l'appli
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,x)=>{try{localStorage.setItem(k,x)}catch(e){}};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const eur=n=>n.toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
 const money=(lo,hi)=>!lo?'—':hi>lo?eur(lo)+' – '+eur(hi):eur(lo);
@@ -115,7 +116,7 @@ const say=t=>{$('msg').textContent=t};
 const v=$('v'),cv=$('cv'),ctx=cv.getContext('2d',{willReadFrequently:true});
 const hc=document.createElement('canvas'),hx=hc.getContext('2d',{willReadFrequently:true});
 
-let IDX=null,HDB=null,worker=null,busy=false,paused=false,tab='scan';
+let IDX=null,HDB=null,worker=null,busy=false,tab='scan';
 let lastKey='',seen=0;      // dernier code lu et nombre de lectures consécutives
 let cand=null;              // carte reconnue par son illustration : {id, n: images consécutives, since}
 let lock=0,lockSeen=0;      // carte déjà traitée, tant qu'elle reste devant la caméra
@@ -133,13 +134,13 @@ const noteL=l=>(l=({JP:'japonaise',KR:'coréenne'})[l])?'Prix de la version euro
 const loc=(s,l)=>l==='EN'||!(l in LANGS)?s:s.replace('-EN','-'+l).replace(/-E(?=\d)/,'-'+(R1[l]||'E'));
 console.assert(loc('LOB-EN001','FR')==='LOB-FR001'&&loc('LDK2-ENK12','FR')==='LDK2-FRK12'&&loc('DL1-E002','FR')==='DL1-F002'&&loc('AST-070','FR')==='AST-070'&&loc('LOB-EN001','EN')==='LOB-EN001'&&loc('DL1-E002','JP')==='DL1-E002','loc');
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-let cur=localStorage.getItem('ygo-box')||'Boîte 1';                                           // boîte où vont les cartes scannées
-let lastE=+localStorage.getItem('ygo-etat')||5,lastL=localStorage.getItem('ygo-lang2')||'FR'; // état et langue retenus pour les suivantes (langue : seulement si choisie à la main)
+let cur=lsGet('ygo-box')||'Boîte 1';                                           // boîte où vont les cartes scannées
+let lastE=+lsGet('ygo-etat')||5,lastL=lsGet('ygo-lang2')||'FR'; // état et langue retenus pour les suivantes (langue : seulement si choisie à la main)
 // une ligne : {k: identifiant, n: nom, s: code, r: rareté, lo/hi: prix, q: quantité, id: carte, e: état 1-5, b: boîte, l: langue, ph: 1 si photo}
 // norm() remet d'aplomb tout ce qui vient d'ailleurs (ancienne version de la page, fichier de sauvegarde)
 const norm=x=>({k:String(x.k||uid()),n:String(x.n||''),s:String(x.s||''),r:String(x.r||''),lo:+x.lo||0,hi:+x.hi||0,q:Math.max(1,x.q|0),id:+x.id||0,
   e:Math.min(5,Math.max(1,x.e|0||5)),b:String(x.b||cur).slice(0,40),l:x.l in LANGS?x.l:'FR',...(x.ph?{ph:1}:{})});
-let list=[];try{list=JSON.parse(localStorage.getItem('ygo-live2')||'[]').map(norm)}catch(e){}
+let list=[];try{list=JSON.parse(lsGet('ygo-live2')||'[]').filter(x=>x&&typeof x==='object').map(norm)}catch(e){lsSet('ygo-live2-secours',lsGet('ygo-live2'))} // illisible : on garde une copie avant de repartir de zéro
 const same=(a,b)=>a.s===b.s&&a.r===b.r&&a.e===b.e&&a.b===b.b&&a.l===b.l; // même carte dans un autre état ou une autre boîte = autre ligne
 const sess={n:0,v:0};
 function save(){
@@ -166,10 +167,11 @@ function fillBox(){
   $('box').innerHTML=boxOpts(cur);
   const f=$('fbox'),was=f.value;f.innerHTML='<option value="">Toutes les boîtes</option>'+boxes().map(b=>`<option>${esc(b)}</option>`).join('');f.value=boxes().includes(was)?was:'';
 }
-$('box').onchange=e=>{if(e.target.value!=='+')cur=e.target.value;else cur=newBox()||cur;localStorage.setItem('ygo-box',cur);fillBox()};
+$('box').onchange=e=>{if(e.target.value!=='+')cur=e.target.value;else cur=newBox()||cur;lsSet('ygo-box',cur);fillBox()};
 
 // données découpées en petits fichiers chargés à la demande
-const getJ=async p=>{const r=await fetch(p);if(!r.ok)throw new Error(p+' : '+r.status);return r.json()}; // le site compresse lui-même ces fichiers
+const net=(p,ms)=>fetch(p,AbortSignal.timeout?{signal:AbortSignal.timeout(ms)}:{}); // une demande sans réponse échoue au lieu de bloquer le scan
+const getJ=async p=>{const r=await net(p,10000);if(!r.ok)throw new Error(p+' : '+r.status);return r.json()}; // le site compresse lui-même ces fichiers
 const cache=new Map,once=(k,f)=>cache.get(k)||cache.set(k,f().catch(e=>{cache.delete(k);throw e})).get(k);
 const loadSet=p=>once('d'+p,()=>getJ('d/'+p+'.json'));                               // {clé: [[nom, code, rareté, prix bas, prix haut, id carte]]}
 const loadCard=id=>once('c'+id%512,()=>getJ('c/'+id%512+'.json')).then(b=>b[id]);    // [nom, [[code, rareté, prix bas, prix haut]]]
@@ -249,29 +251,33 @@ function nearCode(text,printings){ // -> [code de l'édition, ce code tel qu'il 
 console.assert(nearCode('LOBFR001',[['LOB-EN001']])[1]==='LOB-FR001'&&nearCode('LOB001',[['LOB-EN001']])[1]===''&&nearCode('LOBEN001',[['LOB-EN001']])[1]==='LOB-EN001','nearCode');
 
 // Le téléphone peut tuer ou geler le lecteur (veille, mémoire) : sans réponse en 6 s, on continue sans lui et on en relance un
+let ocrKo=0,ocrT=0; // échecs de suite, heure du dernier lancement
 async function readCode(){
   if(!worker)return'';
-  const r=await Promise.race([worker.recognize(cv).catch(()=>({data:{text:''}})),new Promise(ok=>setTimeout(ok,6000))]);
-  if(r)return r.data.text;
-  startOCR();return'';
+  const r=await Promise.race([worker.recognize(cv).catch(()=>null),new Promise(ok=>setTimeout(ok,6000))]);
+  if(r){ocrKo=0;return r.data.text}
+  const w=worker;worker=null;w.terminate().catch(()=>{});if(v.srcObject)say(msgNow());
+  if(++ocrKo<4)startOCR();
+  return'';
 }
+const loadT=()=>window.Tesseract?Promise.resolve():new Promise((ok,ko)=>{const s=document.createElement('script');
+  s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>ko(new Error('script non chargé'));document.head.append(s)});
 function startOCR(k=0){ // k : nombre de relances ; un chargement figé (vu sur téléphone) est retenté au bout de 45 s, le premier prêt gagne
-  setTimeout(()=>{if(!worker&&k<3)startOCR(k+1)},45000);
-  if(worker){worker.terminate().catch(()=>{});worker=null;if(v.srcObject)say(msgNow())}
-  (window.Tesseract?Tesseract.createWorker('eng'):Promise.reject(new Error('script non chargé')))
+  ocrT=Date.now();setTimeout(()=>{if(!worker&&k<3)startOCR(k+1)},45000);
+  loadT().then(()=>Tesseract.createWorker('eng'))
     .then(async w=>{await w.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',tessedit_pageseg_mode:'6'});if(worker)return w.terminate();worker=w;if(v.srcObject)say(msgNow())})
     .catch(e=>{$('read').textContent='Lecture du matricule indisponible ('+(e&&e.message||e)+') : reconnaissance par l\'illustration seule.'});
 }
 
 async function tick(){
   const src=window.__testFrame||(v.videoWidth?v:null); // __testFrame : image fixe pour les essais sans caméra
-  if(busy||paused||tab!=='scan'||!IDX||!src||document.activeElement===$('manC'))return; // pas de fenêtre pendant qu'on tape un matricule
+  if(busy||$('ask').open||tab!=='scan'||!IDX||!src||document.activeElement===$('manC')&&$('manC').value)return; // pas de fenêtre pendant qu'on tape un matricule
   busy=true;
   try{
     const W=src.videoWidth||src.width,H=src.videoHeight||src.height,g=cardRect(W,H);
     // 1) illustration : top = carte la plus ressemblante, img = la même si la ressemblance est nette
     let top=0,img=0,dist='';
-    if(HDB&&MODE==='all'){const t0=performance.now();integral(src,g); // « Matricule seul » : on ne regarde pas l'illustration
+    if(HDB&&(MODE==='all'||!worker)){const t0=performance.now();integral(src,g); // « Matricule seul » : on ne regarde pas l'illustration, sauf tant que la lecture n'est pas prête
       JIT.forEach(([s,ox,oy],j)=>hashAt(MX+(CW-CW*s)/2+ox*CW,MY+(CH-CH*s)/2+oy*CH,CW*s,CH*s,HASH,j*8));
       const [id,d,d2]=matchImg();top=id;if(d<=TD&&d2-d>=TM)img=id;dist=' ('+d+'/'+d2+', '+Math.round(performance.now()-t0)+' ms)'}
     // 2) code : bande sous l'illustration, côté droit (cadre jaune)
@@ -290,10 +296,11 @@ async function tick(){
     else if(hit&&!img){if(seen>=2&&!ids.includes(lock)){setLock(ids[0]);await found(hit[1],hit[2])}}
     // c) illustration nette, vue deux fois de suite : la carte est connue ; le code, s'il se lit, ne sert qu'à pré-choisir l'extension
     else if(card&&cand.n>=2&&img!==lock){
-      const near=nearCode(t,card[1]),eds=card[1].map(p=>[card[0],...p,img]);
+      const near=nearCode(t,card[1]),none=!card[1].length,lg=langOf(t)||(none?'JP':''), // aucune extension connue : souvent une carte sortie seulement au Japon
+        eds=(none?[['Extension inconnue','Rareté inconnue',0,0]]:card[1]).map(p=>[card[0],...p,img]);
       if(near){setLock(img);ask(card[0],eds,langOf(near[1]),near[0])}
       else if(now-cand.since>1500){setLock(img); // code illisible (lumière, reflet), ou code d'une autre carte : on demande
-        hit?ask('Code '+hit[1]+' ou image « '+card[0]+' » : quelle carte ?',[...hit[2],...eds],langOf(t)):ask(card[0],eds,langOf(t))}
+        hit?ask('Code '+hit[1]+' ou image « '+card[0]+' » : quelle carte ?',[...hit[2],...eds],lg):ask(card[0],eds,lg)}
     }
   }catch(e){$('read').textContent='Erreur de lecture : '+e.message}
   finally{busy=false}
@@ -305,7 +312,7 @@ async function found(read,hits){
   const x=hits.find(h=>h[1]===read)||hits.find(h=>h[1]===en)||hits[0],id=x[5]; // l'édition dont le code est celui lu (ou son équivalent anglais)
   if(!hits.every(h=>h[5]===id))return ask(read+' : quelle carte ?',hits,langOf(read)); // un même code pour plusieurs cartes
   const card=await loadCard(id).catch(()=>null); // toutes les extensions de la carte, celle du code lu déjà choisie
-  ask(x[0],card?card[1].map(p=>[card[0],...p,id]):hits,langOf(read),x[1]);
+  ask(x[0],card&&card[1].length?card[1].map(p=>[card[0],...p,id]):hits,langOf(read),x[1]);
 }
 // image de la carte : petites copies rangées à côté de la page (i/<identifiant>.webp) ; absente -> on affiche sans
 const pic=(id,lazy)=>id?`<img src="i/${+id}.webp" alt="" width="120" height="175"${lazy?' loading="lazy"':''} onerror="this.hidden=true">`:'';
@@ -317,7 +324,6 @@ function ask(title,o,lg,sel=''){
   o=[...o].sort((a,b)=>(same1&&(a[1]>b[1])-(a[1]<b[1]))||RANK.indexOf(a[2])-RANK.indexOf(b[2])); // par extension, puis de la moins rare à la plus rare
   const codes=same1?[...new Set(o.map(x=>x[1]))]:[];if(!codes.includes(sel))sel='';
   if(!A.open)try{navigator.vibrate(80)}catch(_){}
-  paused=true;
   A.innerHTML=`<header>${same1?pic(o[0][5]):''}<span><b>${esc(title)}</b></span></header>
 <div><div class="lab"><span>État</span><b id="aE"></b></div><div class="chips">${[5,4,3,2,1].map(n=>`<button data-e="${n}" aria-label="${n} sur 5, ${ETAT[n]}">${n}</button>`).join('')}</div></div>
 <label class="lab">Langue<select id="aL">${langOpts(lg||lastL)}</select></label><small id="aN" style="display:block"></small>
@@ -325,28 +331,28 @@ ${codes.length>1?'<label class="lab">Extension<select id="aS"></select></label><
 <div class="opts" id="aO"></div><button data-x>Ignorer cette carte</button>`;
   const chip=()=>{for(const b of A.querySelectorAll('[data-e]'))b.setAttribute('aria-pressed',+b.dataset.e===e);$('aE').textContent=e+' – '+ETAT[e]};chip();
   // matricules affichés dans la langue choisie ; une extension choisie -> seulement ses raretés
-  const draw=()=>{const l=$('aL').value,s=$('aS');$('aN').textContent=noteL(l);$('aN').hidden=!noteL(l);
+  const draw=()=>{const l=$('aL').value,s=$('aS');const nt=o.some(x=>x[3])?noteL(l):'Pas de prix connu pour cette carte.';$('aN').textContent=nt;$('aN').hidden=!nt;
     if(s)s.innerHTML=`<option value="">Toutes (${codes.length})</option>`+codes.map(c=>`<option value="${esc(c)}"${c===sel?' selected':''}>${esc(loc(c,l))}</option>`).join('');
     const vis=o.map((x,i)=>[x,i]).filter(([x])=>!s||!sel||x[1]===sel),lab=x=>esc((same1?'':x[0]+' · ')+loc(x[1],l)+' · '+x[2]);
     $('aO').innerHTML=vis.length===1?`<button class="go" data-o="${vis[0][1]}">Ajouter · ${lab(vis[0][0])} · ${money(vis[0][0][3],vis[0][0][4])}</button>`
       :vis.map(([x,i])=>`<button data-o="${i}">${same1?'':pic(x[5])}<span>${lab(x)}</span><span>${money(x[3],x[4])}</span></button>`).join('')};
   draw();
-  A.onchange=ev=>{if(ev.target.id==='aS')sel=ev.target.value;else{lastL=ev.target.value;localStorage.setItem('ygo-lang2',lastL)}draw()};
+  A.onchange=ev=>{if(ev.target.id==='aS')sel=ev.target.value;else{lastL=ev.target.value;lsSet('ygo-lang2',lastL)}draw()};
   A.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;
     if(b.dataset.e){e=+b.dataset.e;return chip()}
-    if(b.dataset.o){lastE=e;localStorage.setItem('ygo-etat',e);add(o[+b.dataset.o],e,$('aL').value)}
+    if(b.dataset.o){lastE=e;lsSet('ygo-etat',e);add(o[+b.dataset.o],e,$('aL').value)}
     A.close()};
-  A.onclose=()=>{paused=false;lockSeen=Date.now()}; // aussi quand on ferme avec Retour / Échap
+  A.onclose=()=>{lockSeen=Date.now()}; // aussi quand on ferme avec Retour / Échap
   if(!A.open)A.showModal();
 }
 // carte que la caméra n'arrive pas à lire (reflets) : on tape son matricule, puis même fenêtre de choix (extension, rareté, état, langue)
 $('man').onsubmit=async ev=>{ev.preventDefault();
-  const t=$('manC').value.toUpperCase().replace(/[^A-Z0-9-]/g,'');if(!t)return;
+  const t=$('manC').value.toUpperCase().replace(/[^A-Z0-9-]/g,'');if(!t)return;$('manC').blur();
   if(!IDX)return $('manM').textContent='Chargement en cours, réessaie dans un instant.';
   // sans tiret (LOBFR001) : on essaie chaque coupure possible, seuls les vrais sets répondent
   const hit=await findKey(t.includes('-')?t:[2,3,4,5,6].map(i=>t.slice(0,i)+'-'+t.slice(i)).join(' ')).catch(()=>null);
   if(!hit)return $('manM').textContent='« '+t+' » introuvable : vérifie le matricule (sous l\'illustration, à droite).';
-  $('manM').textContent='';$('manC').value='';$('manC').blur();await found(hit[1],hit[2])};
+  $('manM').textContent='';$('manC').value='';await found(hit[1],hit[2])};
 let toastT,lastAdd=null;
 function add([n,s,r,lo,hi,id],e,l){
   let it=list.find(x=>same(x,{s,r,e,b:cur,l}));
@@ -358,7 +364,7 @@ function add([n,s,r,lo,hi,id],e,l){
   save();
 }
 $('toast').onclick=e=>{const it=lastAdd;if(!e.target.closest('button')||!it)return;
-  lastAdd=null;if(--it.q<1){list.splice(list.indexOf(it),1);delPh(it.k)}sess.n--;sess.v-=it.lo;$('toast').hidden=true;save()};
+  lastAdd=null;if(--it.q<1){list.splice(list.indexOf(it),1);delPh(it.k)}sess.n--;sess.v-=it.lo;lock=0;$('toast').hidden=true;save()};
 
 // ---------- historique des prix : p/_dates.json + un fichier par série (voir history.py) ----------
 let DATES=null,REAL=0,PSETS=null;const H=new Map; // REAL : première date où les vrais prix Cardmarket ont été enregistrés ; avant, estimation
@@ -443,7 +449,7 @@ $('q').oninput=$('fbox').onchange=$('sort').onchange=again;
 $('more').onclick=()=>{limit+=200;render()};
 $('per').onclick=e=>{const b=e.target.closest('button');if(!b)return;PER=+b.dataset.w;for(const x of $('per').children)x.setAttribute('aria-pressed',x===b);render()};
 $('ren').onclick=()=>{const old=$('fbox').value,n=(prompt('Nouveau nom de « '+old+' » :',old)||'').trim().slice(0,40);if(!n||n===old)return;
-  for(const it of list)if(it.b===old)it.b=n;if(cur===old){cur=n;localStorage.setItem('ygo-box',n)}save();$('fbox').value=n;render()};
+  for(const it of list)if(it.b===old)it.b=n;if(cur===old){cur=n;lsSet('ygo-box',n)}save();$('fbox').value=n;render()};
 $('list').onclick=e=>{const b=e.target.closest('.row');if(b)fiche(b.dataset.k)};
 
 // ---------- fiche d'une carte : tout se corrige ici ----------
@@ -460,7 +466,7 @@ async function fiche(k){
 <label class="lab">Rareté<select data-f="r">${eds.map(p=>`<option${p[1]===it.r?' selected':''}>${esc(p[1])}</option>`).join('')}</select></label>
 <label class="lab">État<select data-f="e">${[5,4,3,2,1].map(n=>`<option value="${n}"${n===it.e?' selected':''}>${n} – ${ETAT[n]}</option>`).join('')}</select></label>
 <label class="lab">Boîte<select data-f="b">${boxOpts(it.b)}</select></label>
-<label class="lab">Langue<select data-f="l">${langOpts(it.l)}</select></label>${noteL(it.l)?'<small style="display:block">'+noteL(it.l)+'</small>':''}
+<label class="lab">Langue<select data-f="l">${langOpts(it.l)}</select></label>${it.lo&&noteL(it.l)?'<small style="display:block">'+noteL(it.l)+'</small>':''}
 <div class="qty"><span>Quantité</span><button data-a="-" aria-label="Une de moins">−</button><b>${it.q}</b><button data-a="+" aria-label="Une de plus">+</button></div>
 <div class="links"><label class="btn">${it.ph?'Changer ma photo':'Ajouter ma photo'}<input class="vh" type="file" accept="image/*"></label>${it.ph?'<button data-a="ph">Retirer ma photo</button>':''}
 <a class="btn" target="_blank" rel="noopener" href="https://www.cardmarket.com/fr/YuGiOh/Products/Search?searchString=${encodeURIComponent(it.n)}">Mettre en vente sur Cardmarket</a></div>
@@ -508,26 +514,27 @@ $('load').onchange=async e=>{
 
 // ---------- onglets, caméra, démarrage ----------
 // deux façons de scanner : carte entière (illustration + matricule) ou matricule seul (lu deux fois de suite pour être sûr)
-let MODE=localStorage.getItem('ygo-mode')==='code'?'code':'all';
+let MODE=lsGet('ygo-mode')==='code'?'code':'all';
 const MSG='Place la carte dans le cadre blanc : l\'illustration et le code (cadre jaune) sont analysés.';
-const msgNow=()=>MODE==='code'?(worker?'Mets le matricule de la carte dans le cadre jaune.':'Lecture du matricule en chargement… Si ça dure, verrouille puis déverrouille le téléphone.')
+const msgNow=()=>MODE==='code'&&worker?'Mets le matricule de la carte dans le cadre jaune.'
   :MSG+(worker?'':' Lecture du matricule en chargement : en attendant, l\'illustration suffit.');
 const modeBtns=()=>{for(const b of $('mode').children)b.setAttribute('aria-pressed',b.dataset.m===MODE)};modeBtns();
-$('mode').onclick=e=>{const b=e.target.closest('button');if(!b)return;MODE=b.dataset.m;localStorage.setItem('ygo-mode',MODE);cand=null;lastKey='';seen=0;modeBtns();if(v.srcObject)say(msgNow())};
+$('mode').onclick=e=>{const b=e.target.closest('button');if(!b)return;MODE=b.dataset.m;lsSet('ygo-mode',MODE);cand=null;lastKey='';seen=0;modeBtns();if(v.srcObject)say(msgNow())};
 let camN=0,wakeT; // camN : numéro de la dernière demande de caméra ; la réponse à une demande plus ancienne est ignorée
-const camLive=()=>!!v.srcObject&&v.srcObject.getVideoTracks().some(t=>t.readyState==='live');
+const camLive=()=>!!v.srcObject&&v.srcObject.getVideoTracks().some(t=>t.readyState==='live'&&!t.muted);
 async function camOn(){
-  if(camLive()){if(v.paused)v.play().catch(()=>{});return}
-  camOff();const n=++camN;
+  if(camLive()&&!v.paused)return;
+  camOff();const n=++camN;say('En attente de la caméra…');
   try{
     const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
     if(n!==camN)return s.getTracks().forEach(t=>t.stop()); // entre-temps : autre onglet, téléphone en veille ou nouvelle demande
-    v.srcObject=s;s.getVideoTracks()[0].onended=wake;await v.play();camCtl(s);place();
+    const t=s.getVideoTracks()[0];t.onended=()=>wake();t.onmute=()=>wake(2000); // image coupée par le téléphone
+    v.srcObject=s;await v.play();if(n!==camN)return;camCtl(s);place();
     say(msgNow());
-  }catch(e){if(n===camN)say('Caméra indisponible ('+(e&&e.message||e)+'). Autorise la caméra pour ce site, puis touche le cadre noir pour réessayer.')}
+  }catch(e){if(n!==camN)return;camOff();say('Caméra indisponible ('+(e&&e.message||e)+'). Autorise la caméra pour ce site, puis touche le cadre noir pour réessayer.')}
 }
 // Le téléphone coupe la caméra quand on le verrouille ou qu'on change d'appli : on l'éteint nous-mêmes et on la rallume au retour
-const wake=()=>{clearTimeout(wakeT);wakeT=setTimeout(()=>{if(IDX&&tab==='scan'&&!document.hidden)camOn()},300)};
+const wake=(ms=300)=>{clearTimeout(wakeT);wakeT=setTimeout(()=>{if(!IDX||tab!=='scan'||document.hidden)return;camOn();if(!worker&&Date.now()-ocrT>45000){ocrKo=0;startOCR()}},ms)};
 document.addEventListener('visibilitychange',()=>document.hidden?camOff():wake());
 addEventListener('pageshow',e=>{if(e.persisted)wake()});
 // mise au point : toucher l'image la fait sur ce point ; curseurs « Mise au point » et « Zoom » si le téléphone les propose
@@ -546,7 +553,7 @@ function camCtl(s){
 $('ctl').oninput=e=>{const k=e.target.dataset.k;if(k)setC(k==='zoom'?{zoom:+e.target.value}:{focusMode:'manual',focusDistance:+e.target.value})};
 $('ctl').onclick=e=>{if(e.target.closest('[data-auto]'))setC({focusMode:'continuous'})};
 let ringT;
-$('cam').onclick=e=>{const fm=CAP.focusMode||[];if(e.target.closest('#toast'))return;if(!camLive()){if(IDX)camOn();return}if(!TR||!fm.length)return;
+$('cam').onclick=e=>{const fm=CAP.focusMode||[];if(e.target.closest('#toast'))return;$('manC').blur();if(!camLive()||v.paused){if(IDX)camOn();return}if(!TR||!fm.length)return;
   const r=v.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
   setC({pointsOfInterest:[{x,y}],focusMode:fm.includes('single-shot')?'single-shot':'continuous'});
   const g=$('ring');g.style.left=100*x+'%';g.style.top=100*y+'%';g.hidden=false;clearTimeout(ringT);ringT=setTimeout(()=>{g.hidden=true},800)};
@@ -565,7 +572,7 @@ async function init(){
   say('Chargement de la liste des sets…');
   const ix=await getJ('d/_index.json');IDX=new Set(ix.p);DAY=ix.d;
   // empreintes des illustrations (500 Ko) : chargées en arrière-plan, en attendant le scan marche avec le code seul
-  const loadH=()=>fetch('h.bin').then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>{HDB=new Uint32Array(b)}).catch(()=>setTimeout(loadH,5000));loadH();
+  const loadH=()=>net('h.bin',30000).then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>{HDB=new Uint32Array(b)}).catch(()=>setTimeout(loadH,5000));loadH();
   // lecture du matricule (Tesseract, ~7 Mo la première fois, puis gardé sur l'appareil) : en arrière-plan.
   // La caméra, l'illustration et le matricule tapé à la main marchent sans l'attendre.
   startOCR();
