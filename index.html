@@ -404,7 +404,7 @@ function add(x,e,l){
   $('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{$('toast').hidden=true},5000);
   save();ensureSnap().then(snapUI); // première carte du jour : la copie du jour
 }
-$('toast').onclick=e=>{const it=lastAdd;if(!e.target.closest('button')||!it)return;
+$('toast').onclick=e=>{const it=lastAdd;if(!e.target.closest('button')||!list.includes(it))return;
   lastAdd=null;if(--it.q<1){list.splice(list.indexOf(it),1)}sess.n--;sess.v-=it.lo;lock=0;$('toast').hidden=true;save()};
 
 // ---------- historique des prix : p/_dates.json + un fichier par série (voir history.py) ----------
@@ -497,21 +497,24 @@ $('list').onclick=e=>{const b=e.target.closest('.row');if(b)fiche(b.dataset.k)};
 
 // ---------- fiche d'une carte : tout se corrige ici ----------
 async function fiche(k){
-  const it=list.find(x=>x.k===k),F=$('fiche');if(!it)return F.close();
+  let it=list.find(x=>x.k===k);const F=$('fiche');if(!it)return F.close();
   const card=await loadCard(it.id).catch(()=>null),all=card?card[1]:[],ok=p=>(p[4]||7)&BIT(it.l),eds=all.filter(p=>p[0]===it.s&&ok(p)); // les raretés qui existent pour ce code dans cette langue
   if(!eds.some(p=>p[1]===it.r))eds.unshift([it.s,it.r,it.lo,it.hi,7,it.p]);
   const codes=[...new Set([it.s,...all.filter(ok).map(p=>p[0])])].sort(); // les extensions où cette carte existe dans cette langue
   const put=p=>{[it.s,it.r,it.lo,it.hi]=p;if(p[5])it.p=p[5];else delete it.p};
   const own=it.ph?await getPh(it.k):null,url=own?URL.createObjectURL(own):'',s=DATES&&serie(hist(it),DATES.length);
+  const others=list.filter(x=>x!==it&&it.id&&x.id===it.id);
   URL.revokeObjectURL(F.dataset.u||'');F.dataset.u=url; // l'adresse temporaire de la photo précédente ne sert plus
   F.innerHTML=`<header>${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id)}<span><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))}</small><b>${money(it.lo,it.hi)}</b><small>${s?pct(s[t0()]?s[s.length-1]/s[t0()]-1:0)+' depuis le '+frd(DATES[t0()]):''}</small></span></header>
 <div id="fChart" class="chart"></div>
+${it.q>1?`<label class="lab">À modifier<select data-f="n">${Array.from({length:it.q},(_,i)=>`<option value="${i+1}">${i+1<it.q?i+1+' exemplaire'+(i?'s':'')+' sur '+it.q:'Les '+it.q+' exemplaires'}</option>`).join('')}</select></label><small style="display:block">Boîte, état, langue, extension et rareté ne changent que pour ce nombre d'exemplaires.</small>`:''}
 <label class="lab">Extension<select data-f="s">${codes.map(c=>`<option value="${esc(c)}"${c===it.s?' selected':''}>${esc(loc(c,it.l))}</option>`).join('')}</select></label>
 <label class="lab">Rareté<select data-f="r">${eds.map(p=>`<option${p[1]===it.r?' selected':''}>${esc(p[1])}</option>`).join('')}<optgroup label="Autres raretés (sans prix)">${RARS.filter(r=>!eds.some(p=>p[1]===r)).map(r=>`<option>${esc(r)}</option>`).join('')}</optgroup></select></label>
 <label class="lab">État<select data-f="e">${[5,4,3,2,1].map(n=>`<option value="${n}"${n===it.e?' selected':''}>${n} – ${ETAT[n]}</option>`).join('')}</select></label>
 <label class="lab">Boîte<select data-f="b">${boxOpts(it.b)}</select></label>
 <label class="lab">Langue<select data-f="l">${langOpts(it.l)}</select></label>${it.lo&&noteL(it.l)?'<small style="display:block">'+noteL(it.l)+'</small>':''}
 <div class="qty"><span>Quantité</span><button data-a="-" aria-label="Une de moins">−</button><b>${it.q}</b><button data-a="+" aria-label="Une de plus">+</button></div>
+${others.length?`<details${others.length<5?' open':''}><summary>Mes autres exemplaires de cette carte (${others.reduce((a,x)=>a+x.q,0)})</summary><div class="opts">${others.map(x=>`<button data-k="${esc(x.k)}"><span>${esc(x.b)} · ${esc(loc(x.s,x.l))} · ${esc(x.r)} · état ${x.e}/5</span><span>×${x.q}</span></button>`).join('')}</div></details>`:''}
 <div class="links"><label class="btn">${it.ph?'Changer ma photo':'Ajouter ma photo'}<input class="vh" type="file" accept="image/*"></label>${it.ph?'<button data-a="ph">Retirer ma photo</button>':''}
 <a class="btn" target="_blank" rel="noopener" href="https://www.cardmarket.com/fr/YuGiOh/Products/Search?searchString=${encodeURIComponent(it.n)}">Mettre en vente sur Cardmarket</a></div>
 <button data-a="del" class="danger">Supprimer de ma collection</button><button data-a="x" class="go">Fermer</button>`;
@@ -519,7 +522,10 @@ async function fiche(k){
   const done=()=>{const o=list.find(x=>x!==it&&same(x,it));
     if(o){o.q+=it.q;list.splice(list.indexOf(it),1);if(it.ph&&!o.ph){o.k=it.k;o.ph=1}}
     save();fiche((o||it).k)};
-  F.onchange=async e=>{const t=e.target,f=t.dataset.f;
+  F.onchange=async e=>{const t=e.target,f=t.dataset.f;if(f==='n')return;
+    // seulement une partie des exemplaires : ils quittent la ligne et en forment une nouvelle (la photo reste avec les autres) ; done() la réunit à une ligne identique s'il y en a une
+    const n=f&&it.q>1?+F.querySelector('[data-f=n]').value:it.q;
+    if(n<it.q){it.q-=n;const c={...it,k:uid(),q:n};delete c.ph;list.splice(list.indexOf(it),0,c);it=c}
     if(t.type==='file'){if(t.files[0]){await putPh(it.k,await shrink(t.files[0]));it.ph=1}}
     else if(f==='r')put(eds.find(p=>p[1]===t.value)||[it.s,t.value,0,0]);
     else if(f==='s'){const ps=all.filter(p=>p[0]===t.value&&ok(p)),p=ps.find(p=>p[1]===it.r)||ps[0]; // même rareté si elle existe dans cette extension
@@ -529,7 +535,7 @@ async function fiche(k){
     else if(f==='l'){const now=all.find(p=>p[0]===it.s&&p[1]===it.r);it.l=t.value; // même extension, avec son matricule dans la nouvelle langue
       if(now&&!ok(now)){const to=all.find(p=>ok(p)&&(p[5]||p[0]+'|'+p[1])===keyOf(it))||all.find(p=>ok(p)&&ck(p[0])&&ck(p[0])===ck(it.s));if(to)put(to)}}
     done()};
-  F.onclick=e=>{const a=(e.target.closest('button')||{dataset:{}}).dataset.a;if(!a)return;
+  F.onclick=e=>{const {a,k:to}=(e.target.closest('button')||{dataset:{}}).dataset;if(to)return fiche(to).then(()=>{F.scrollTop=0});if(!a)return;
     if(a==='x')return F.close();
     if(a==='del'){if(!confirm('Supprimer « '+it.n+' » (×'+it.q+') de ta collection ?'))return;list.splice(list.indexOf(it),1);save();return F.close()}
     if(a==='+')it.q++;else if(a==='-'){if(it.q>1)it.q--}else if(a==='ph')delete it.ph;
