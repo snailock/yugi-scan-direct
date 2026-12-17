@@ -42,6 +42,7 @@ dialog{border:2px solid var(--gold);border-radius:14px;background:var(--bg);colo
 dialog::backdrop{background:#000c}dialog>*+*{margin-top:10px}dialog>button,dialog>.btn{width:100%}
 dialog header{display:flex;gap:12px;align-items:center}dialog header img{flex:none;width:96px;height:auto;border-radius:6px}
 dialog header b{font-size:18px;display:block}dialog header small{display:block}
+dialog header>span{min-width:0;flex:1}.inbox{display:block;margin-top:8px;font-size:14px;color:var(--soft)}.inbox select{display:block;width:100%;margin-top:4px}
 .opts{max-height:34dvh;overflow:auto}.opts button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;margin-bottom:8px}
 .opts button img{flex:none;width:34px;height:auto;border-radius:3px}.opts button span:first-of-type{flex:1}
 #ask[open]{display:flex;flex-direction:column}#ask>*{flex:none}#ask .opts{flex:0 1 auto;min-height:96px} /* petit écran : c'est la liste qui rétrécit, « Ignorer » reste visible */
@@ -179,7 +180,8 @@ function fillBox(){
   $('box').innerHTML=boxOpts(cur);
   const f=$('fbox'),was=f.value;f.innerHTML='<option value="">Toutes les boîtes</option>'+boxes().map(b=>`<option>${esc(b)}</option>`).join('');f.value=boxes().includes(was)?was:'';
 }
-$('box').onchange=e=>{if(e.target.value!=='+')cur=e.target.value;else cur=newBox()||cur;lsSet('ygo-box',cur);fillBox()};
+const setBox=e=>{cur=e.target.value!=='+'?e.target.value:newBox()||cur;lsSet('ygo-box',cur);fillBox();const a=$('aB');if(a)a.innerHTML=boxOpts(cur)}; // même choix en haut du scanner et dans la fenêtre d'ajout
+$('box').onchange=setBox;
 
 // données découpées en petits fichiers chargés à la demande
 const net=(p,ms)=>fetch(p,AbortSignal.timeout?{signal:AbortSignal.timeout(ms)}:{}); // une demande sans réponse échoue au lieu de bloquer le scan
@@ -336,7 +338,7 @@ function ask(title,o,lg,sel=''){
   const A=$('ask'),same1=o.every(x=>x[5]===o[0][5]);let e=lastE;
   o=[...o].sort((a,b)=>(same1&&(a[1]>b[1])-(a[1]<b[1]))||RANK.indexOf(a[2])-RANK.indexOf(b[2])); // par extension, puis de la moins rare à la plus rare
   if(!A.open)try{navigator.vibrate(80)}catch(_){}
-  A.innerHTML=`<header>${same1?pic(o[0][5]):''}<span><b>${esc(title)}</b></span></header>
+  A.innerHTML=`<header>${same1?pic(o[0][5]):''}<span><b>${esc(title)}</b><label class="inbox">Ranger dans<select id="aB">${boxOpts(cur)}</select></label></span></header>
 <div><div class="lab"><span>État</span><b id="aE"></b></div><div class="chips">${[5,4,3,2,1].map(n=>`<button data-e="${n}" aria-label="${n} sur 5, ${ETAT[n]}">${n}</button>`).join('')}</div></div>
 <label class="lab">Langue<select id="aL">${langOpts(lg||lastL)}</select></label><small id="aN" style="display:block"></small>
 <div id="aSL"><label class="lab">Extension<select id="aS"></select></label><small style="display:block">Matricule imprimé sous l'illustration, à droite.</small></div>
@@ -355,7 +357,7 @@ ${same1?`<details id="aM"><summary>Ma version n'est pas dans la liste</summary><
     $('aO').innerHTML=vis.length===1?`<button class="go" data-o="${o.indexOf(vis[0])}">Ajouter · ${lab(vis[0])} · ${money(vis[0][3],vis[0][4])}</button>`
       :vis.map(x=>`<button data-o="${o.indexOf(x)}">${same1?'':pic(x[5],1)}<span>${lab(x)}</span><span>${money(x[3],x[4])}</span></button>`).join('')};
   draw();
-  A.onchange=ev=>{const t=ev.target;if(t.id==='aS')sel=t.value;else if(t.id==='aL'){lastL=t.value;lsSet('ygo-lang2',lastL)}else return;draw()};
+  A.onchange=ev=>{const t=ev.target;if(t.id==='aB')return setBox(ev);if(t.id==='aS')sel=t.value;else if(t.id==='aL'){lastL=t.value;lsSet('ygo-lang2',lastL)}else return;draw()};
   if(same1)$('aM').ontoggle=()=>{if(!$('aM').open)return;if(!$('aC').value&&sel)$('aC').value=loc(sel,$('aL').value);$('aM').scrollIntoView({block:'end'})};
   A.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;
     if(b.dataset.e){e=+b.dataset.e;return chip()}
