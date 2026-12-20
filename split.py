@@ -110,6 +110,32 @@ os.makedirs(outc)
 for b, cs in cards.items():
     raw = json.dumps(cs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     open(os.path.join(outc, f"{b}.json"), "wb").write(raw)
+# type de carte, pour trier et filtrer la collection : {"k": [libellés dans l'ordre du tri], "i": [[identifiants de ce type], …]}
+KINDS = ["Monstre normal", "Monstre à effet", "Monstre rituel", "Monstre fusion", "Monstre synchro", "Monstre Xyz", "Monstre pendule", "Monstre lien",
+         "Magie normale", "Magie jeu-rapide", "Magie continue", "Magie d'équipement", "Magie de terrain", "Magie rituelle",
+         "Piège normal", "Piège continu", "Contre-piège", "Jeton", "Compétence"]
+
+
+def kind(t):
+    typ, _, race = t.partition("|")
+    if typ == "Spell Card":
+        return {"Quick-Play": 9, "Continuous": 10, "Equip": 11, "Field": 12, "Ritual": 13}.get(race, 8)
+    if typ == "Trap Card":
+        return {"Continuous": 15, "Counter": 16}.get(race, 14)
+    if typ in ("Token", "Skill Card"):
+        return 17 if typ == "Token" else 18
+    for w, i in (("Pendulum", 6), ("Link", 7), ("XYZ", 5), ("Synchro", 4), ("Fusion", 3), ("Ritual", 2)):
+        if w in typ:
+            return i
+    return 0 if typ.startswith("Normal") else 1
+
+
+assert [kind(t) for t in ("Normal Tuner Monster", "Pendulum Effect Fusion Monster", "Spell Card|Field", "Trap Card|Normal", "Flip Effect Monster")] == [0, 6, 12, 14, 1]
+byk = [[] for _ in KINDS]
+for cid, t in P.get("t", {}).items():
+    byk[kind(t)].append(int(cid))
+assert sum(map(len, byk)) > 10000, "types de cartes absents de prices.json : relancer build_prices.py"
+json.dump({"k": KINDS, "i": [sorted(x) for x in byk]}, open(os.path.join(os.path.dirname(__file__), "t.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 # recherche par nom : [[identifiant, nom affiché, nom anglais s'il est différent, nom japonais], …]
 open(os.path.join(os.path.dirname(__file__), "n.json"), "wb").write(
     json.dumps([[i, a, "" if a == b else b, j] for i, a, b, j in NAMES], ensure_ascii=False, separators=(",", ":")).encode("utf-8"))

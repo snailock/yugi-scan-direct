@@ -73,6 +73,8 @@ for c in ygo:
     cards.append([c["id"], c["name"], float(c["card_prices"][0]["cardmarket_price"] or 0), out, fr.get(c["id"], "")])
 
 assert len(cards) > 10000 and priced > total * 0.8, f"données anormales : {len(cards)} cartes, {priced}/{total} éditions avec prix"
-json.dump({"d": datetime.date.today().isoformat(), "r": rar, "c": cards},
+# type de chaque carte (« Spell Card|Quick-Play »…), pour trier la collection : split.py en tire t.json
+kinds = {c["id"]: c["type"] + ("|" + c.get("race", "") if c["type"] in ("Spell Card", "Trap Card") else "") for c in ygo}
+json.dump({"d": datetime.date.today().isoformat(), "r": rar, "c": cards, "t": kinds},
           open("prices.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print(f"{len(cards)} cartes, {priced}/{total} éditions avec prix -> prices.json")

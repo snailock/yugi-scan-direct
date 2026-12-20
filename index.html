@@ -63,7 +63,7 @@ dialog header>span{min-width:0;flex:1}.inbox{display:block;margin-top:8px;font-s
 table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;padding:4px 8px 4px 0;border-bottom:1px solid var(--line)}td:last-child,th:last-child{text-align:end}
 .seg{display:flex;gap:6px;margin:6px 0}.seg button{flex:1;text-align:center;min-height:40px;padding:0;font-size:14px}
 .row{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:10px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:8px 0;font-weight:400}
-.row img{width:44px;height:auto;border-radius:3px;display:block}.row small{display:block}.row .p{font-weight:600;text-align:end}
+.grp{margin:14px 0 2px;font-size:15px;color:var(--gold)}.row img{width:44px;height:auto;border-radius:3px;display:block}.row small{display:block}.row .p{font-weight:600;text-align:end}
 </style>
 </head>
 <body>
@@ -88,7 +88,8 @@ table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;
     <p class="note" id="cNote"></p>
     <input id="q" type="search" placeholder="Chercher un nom ou un code" aria-label="Chercher une carte">
     <div class="bar"><select id="fbox" aria-label="Boîte affichée"></select><button id="ren" hidden>Renommer</button></div>
-    <div class="bar"><label for="sort">Trier par</label><select id="sort"><option value="">Dernières scannées</option><option value="r">Rareté</option><option value="p">Prix</option><option value="h">Plus forte hausse</option><option value="n">Nom</option></select></div>
+    <div class="bar"><label for="sort">Trier par</label><select id="sort"><option value="">Dernières scannées</option><option value="r">Rareté</option><option value="p">Prix</option><option value="h">Plus forte hausse</option><option value="n">Nom</option><option value="t">Type de carte</option></select></div>
+    <div class="bar"><label for="ftype">Type</label><select id="ftype"><option value="">Tous les types</option></select></div>
     <div id="list"></div>
     <button id="more" hidden>Afficher les suivantes</button>
     <div class="links" style="margin-top:14px"><button id="save">Sauvegarder dans un fichier</button><label class="btn">Restaurer une sauvegarde<input class="vh" id="load" type="file" accept="application/json,.json,text/plain,.txt"></label><button id="share" hidden>Envoyer la sauvegarde</button></div>
@@ -458,17 +459,24 @@ function chart(el,dates,vals,real,small){
 // raretés de la moins rare à la plus rare, pour le tri ; inconnue -> à la fin
 const RANK=["Common","Short Print","Super Short Print","Normal Rare","Normal Parallel Rare","Duel Terminal Normal Parallel Rare","Duel Terminal Normal Rare Parallel Rare","Kaiba Corporation Common","Rare","Rare Parallel Rare","Duel Terminal Rare Parallel Rare","Kaiba Corporation Rare","Starfoil","Starfoil Rare","Shatterfoil Rare","Mosaic Rare","Super Rare","Super Parallel Rare","Duel Terminal Super Parallel Rare","Millennium Rare","Millennium Super Rare","Ultra Rare","Ultra Parallel Rare","Duel Terminal Ultra Parallel Rare","Kaiba Corporation Ultra Rare","Ultra Rare (Special Blue Version)","Ultra Rare (Special Purple Version)","Ultra Rare (Pharaoh's Rare)","Millennium Ultra Rare","Gold Rare","Premium Gold Rare","Millennium Gold Rare","Platinum Rare","Secret Rare","Gold Secret Rare","Secret Parallel Rare","Duel Terminal Secret Parallel Rare","Extra Secret Rare","Extra Secret Parallel Rare","Ultra Secret Rare","Secret Rare (Special Blue Version)","Secret Rare (Special Red Version)","Millennium Secret Rare","Prismatic Secret Rare","Platinum Secret Rare","PLatinum Secret Rare","20th Secret Rare","Ultimate Rare","Holographic Rare","Holographic Parallel Rare","Ghost Rare","Ghost/Gold Rare","Collector's Rare","Quarter Century Secret Rare","Starlight Rare","Grand Master Rare","10000 Secret Rare"];
 const RARS=RANK.filter(r=>r!=='Starfoil'&&r!=='PLatinum Secret Rare'); // au choix à la main : sans les deux noms mal écrits des anciens relevés
+// type de chaque carte (t.json, voir split.py) : KIND = identifiant -> rang dans KN ; chargé avec la Collection
+let KN=[],KIND=new Map;const kindOf=it=>KIND.has(it.id)?KIND.get(it.id):99;
+const GRP=[['M','Monstres',/^Monstre/],['S','Magies',/^Magie/],['T','Pièges',/iège/]];
+const loadKinds=()=>once('t',()=>getJ('t.json')).then(j=>{if(KN.length)return;KN=j.k;j.i.forEach((ids,i)=>{for(const id of ids)KIND.set(id,i)});
+  $('ftype').innerHTML='<option value="">Tous les types</option>'+GRP.map(([v,n])=>`<option value="${v}">${n}</option>`).join('')+'<optgroup label="Détail">'+KN.map((n,i)=>`<option value="${i}">${esc(n)}</option>`).join('')+'</optgroup>'});
 const CHG=new Map; // évolution de chaque ligne sur la période affichée
 const byName=(a,b)=>a.n.localeCompare(b.n,'fr');
-const SORT={r:(a,b)=>RANK.indexOf(b.r)-RANK.indexOf(a.r)||byName(a,b),p:(a,b)=>b.lo-a.lo||byName(a,b),h:(a,b)=>(CHG.get(b.k)||0)-(CHG.get(a.k)||0)||byName(a,b),n:byName};
+const SORT={t:(a,b)=>kindOf(a)-kindOf(b)||byName(a,b),r:(a,b)=>RANK.indexOf(b.r)-RANK.indexOf(a.r)||byName(a,b),p:(a,b)=>b.lo-a.lo||byName(a,b),h:(a,b)=>(CHG.get(b.k)||0)-(CHG.get(a.k)||0)||byName(a,b),n:byName};
 const PERS=[[26,'6 mois'],[52,'1 an'],[104,'2 ans'],[1e9,'Tout']];let PER=1e9,limit=200,DAY=''; // période en semaines
 $('per').innerHTML=PERS.map(([w,t])=>`<button data-w="${w}" aria-pressed="${w===PER}">${t}</button>`).join('');
 const t0=()=>Math.max(0,DATES.length-1-PER);
 function render(){
   if(tab!=='coll')return;
-  const q=nk($('q').value),fb=$('fbox').value,vis=list.filter(it=>(!fb||it.b===fb)&&(!q||nk(it.n+it.s+loc(it.s,it.l)).includes(q)));
+  const q=nk($('q').value),fb=$('fbox').value,ft=$('ftype').value,g=GRP.find(x=>x[0]===ft);
+  const okT=!ft?()=>1:g?it=>g[2].test(KN[kindOf(it)]||''):it=>kindOf(it)===+ft; // Monstres / Magies / Pièges, ou un type précis
+  const vis=list.filter(it=>(!fb||it.b===fb)&&okT(it)&&(!q||nk(it.n+it.s+loc(it.s,it.l)).includes(q)));
   let tot=0,nb=0;for(const it of vis){tot+=it.lo*it.q;nb+=it.q}
-  $('tEur').textContent=eur(tot);$('tNb').textContent=nb+' carte'+(nb>1?'s':'')+(fb?' · '+fb:'')+(q?' · recherche':'');
+  $('tEur').textContent=eur(tot);$('tNb').textContent=nb+' carte'+(nb>1?'s':'')+(fb?' · '+fb:'')+(ft?' · '+$('ftype').selectedOptions[0].text:'')+(q?' · recherche':'');
   $('ren').hidden=!fb;CHG.clear();$('tChg').textContent='';$('per').hidden=!vis.length||!DATES;
   if(!vis.length){$('chart').innerHTML='';$('cNote').textContent=list.length?'Aucune carte ne correspond.':'Ta collection est vide : va dans Scanner et présente une carte à la caméra.'+(SN.length?' Des copies automatiques de ta collection existent : ouvre « Copies automatiques » plus bas pour revenir à l\'une d\'elles.':'')}
   else if(!DATES)$('cNote').textContent=$('chart').dataset.err||'Chargement de l\'historique des prix…';
@@ -483,12 +491,13 @@ function render(){
   }
   fileLine();
   const cmp=SORT[$('sort').value],rows=cmp?[...vis].sort(cmp):vis; // sinon : dans l'ordre du scan, la dernière en haut
-  $('list').innerHTML=rows.slice(0,limit).map(it=>`<button class="row" data-k="${esc(it.k)}"><span>${pic(it.id,1)}</span><span>${esc(it.n)}${it.ph?' 📷':''}<small>${esc(loc(it.s,it.l))} · ${esc(it.r)} · état ${it.e}/5 · ${esc(it.b)} · ${it.l}</small></span><span>×${it.q}</span><span class="p">${it.lo?eur(it.lo*it.q):'—'}${CHG.has(it.k)?'<small>'+pct(CHG.get(it.k))+'</small>':''}</span></button>`).join('');
+  let prev=-1;const head=it=>{if($('sort').value!=='t'||kindOf(it)===prev)return'';prev=kindOf(it);return`<h3 class="grp">${esc(KN[prev]||'Type inconnu')}</h3>`}; // trié par type : un titre par type
+  $('list').innerHTML=rows.slice(0,limit).map(it=>head(it)+`<button class="row" data-k="${esc(it.k)}"><span>${pic(it.id,1)}</span><span>${esc(it.n)}${it.ph?' 📷':''}<small>${esc(loc(it.s,it.l))} · ${esc(it.r)} · état ${it.e}/5 · ${esc(it.b)} · ${it.l}</small></span><span>×${it.q}</span><span class="p">${it.lo?eur(it.lo*it.q):'—'}${CHG.has(it.k)?'<small>'+pct(CHG.get(it.k))+'</small>':''}</span></button>`).join('');
   $('more').hidden=rows.length<=limit;
   $('foot').textContent='Prix : tendance Cardmarket par édition, toutes langues et tous états confondus'+(DAY?', relevée le '+frd(DAY):'')+'. Quand une édition existe en plusieurs versions, c\'est la moins chère qui est comptée. Matricules et raretés par langue : Yugipedia (licence CC BY-SA 4.0). Ta collection est enregistrée sur cet appareil : une copie s\'y fait chaque jour, et un fichier de sauvegarde est téléchargé régulièrement. Garde ce fichier ailleurs que sur le téléphone.';
 }
 const again=()=>{limit=200;render()};
-$('q').oninput=$('fbox').onchange=$('sort').onchange=again;
+$('q').oninput=$('fbox').onchange=$('sort').onchange=$('ftype').onchange=again;
 $('more').onclick=()=>{limit+=200;render()};
 $('per').onclick=e=>{const b=e.target.closest('button');if(!b)return;PER=+b.dataset.w;for(const x of $('per').children)x.setAttribute('aria-pressed',x===b);render()};
 $('ren').onclick=()=>{const old=$('fbox').value,n=(prompt('Nouveau nom de « '+old+' » :',old)||'').trim().slice(0,40);if(!n||n===old)return;
@@ -671,7 +680,7 @@ function show(t){
   tab=t;$('scan').hidden=t!=='scan';$('coll').hidden=t!=='coll';
   for(const b of $('tabs').children)b.dataset.t===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
   if(t==='scan'){if(IDX)camOn()}
-  else{camOff();render();snapUI().then(render);loadHistory().then(render,()=>{$('chart').dataset.err='Historique des prix indisponible pour le moment (connexion ?).';render()})}
+  else{camOff();render();snapUI().then(render);loadKinds().then(render,()=>{});loadHistory().then(render,()=>{$('chart').dataset.err='Historique des prix indisponible pour le moment (connexion ?).';render()})}
 }
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.t!==tab)show(b.dataset.t);autoFile()};
 v.onloadedmetadata=place;addEventListener('resize',place);
