@@ -393,17 +393,22 @@ const openCard=id=>loadCard(id).then(c=>ask(c[0],edsOf(c,id),lgOf(c)),()=>{$('as
 const cut=c=>{const m=String(c).match(/^([A-Z0-9]+-[A-Z]*)(\d+)$/);return m&&[m[1],m[2].length]}; // LOB-FR001 -> ['LOB-FR', 3] ; LB-01 -> ['LB-', 2]
 console.assert(String(cut('LOB-FR001'))==='LOB-FR,3'&&String(cut('LDK2-FRK12'))==='LDK2-FRK,2'&&String(cut('301-056'))==='301-,3'&&!cut('Extension inconnue'),'cut');
 const extras=()=>{try{return JSON.parse(lsGet('ygo-exts'))||{}}catch(e){return{}}}; // {début de matricule: nombre de chiffres}
+const offs=()=>{try{return new Set(JSON.parse(lsGet('ygo-exts-off'))||[])}catch(e){return new Set}}; // retirées du menu par l'utilisateur
+const setOffs=s=>lsSet('ygo-exts-off',JSON.stringify([...s]));
 let EXTS=new Map;
 function fillExt(){
-  EXTS=new Map;for(const it of list){const x=cut(loc(it.s,it.l));if(x&&!EXTS.has(x[0]))EXTS.set(x[0],x[1])} // la plus récemment scannée en premier
+  const off=offs();EXTS=new Map;for(const it of list){const x=cut(loc(it.s,it.l));if(x&&!EXTS.has(x[0])&&!off.has(x[0]))EXTS.set(x[0],x[1])} // la plus récemment scannée en premier
   for(const [p,n] of Object.entries(extras()))if(!EXTS.has(p))EXTS.set(p,n);
   if(!EXTS.has(EXT))EXT='';
-  $('manX').innerHTML='<option value="">Extension…</option>'+[...EXTS.keys()].map(p=>`<option value="${esc(p)}"${p===EXT?' selected':''}>${esc(p)}</option>`).join('')+'<option value="+">＋ Autre…</option>';
+  $('manX').innerHTML='<option value="">Extension…</option>'+[...EXTS.keys()].map(p=>`<option value="${esc(p)}"${p===EXT?' selected':''}>${esc(p)}</option>`).join('')+'<option value="+">＋ Autre…</option>'+(EXT?`<option value="-">✕ Retirer ${esc(EXT)} du menu</option>`:'');
   $('manC').placeholder=EXT?'ex. '+'1'.padStart(EXTS.get(EXT),'0'):'LOB-FR001 ou Magicien Sombre';$('manC').inputMode=EXT?'numeric':'text';
 }
 $('manX').onchange=()=>{let p=$('manX').value;
+  if(p==='-'){const x=extras(),o=offs();delete x[EXT];lsSet('ygo-exts',JSON.stringify(x));o.add(EXT);setOffs(o);p=''} // faute de frappe : hors du menu (« ＋ Autre… » la remet)
   if(p==='+'){p=(prompt('Début du matricule, jusqu\'au numéro (ex. LOB-FR ou LDD-F) :')||'').toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,12);
-    if(p&&!p.includes('-'))p+='-';if(p){const x=extras();x[p]=3;lsSet('ygo-exts',JSON.stringify(x))}else p=EXT}
+    if(p&&!p.includes('-'))p+='-';
+    if(p&&IDX&&!IDX.has(p.split('-')[0])&&!confirm('Aucune série « '+p.split('-')[0]+' » connue : faute de frappe ? OK pour la garder quand même.'))p='';
+    if(p){const x=extras(),o=offs();x[p]=EXTS.get(p)||3;lsSet('ygo-exts',JSON.stringify(x));if(o.delete(p))setOffs(o)}else p=EXT}
   EXT=p;lsSet('ygo-ext',EXT);fillExt();if(EXT)$('manC').focus()};
 $('man').onsubmit=async ev=>{ev.preventDefault();
   let raw=$('manC').value.trim().slice(0,60);
