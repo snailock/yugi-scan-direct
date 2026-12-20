@@ -90,6 +90,7 @@ table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;
     <div id="chart" class="chart"></div>
     <div class="seg" id="per" role="group" aria-label="Période de la courbe"></div>
     <p class="note" id="cNote"></p>
+    <div class="links"><button id="upd">↻ Mettre à jour les prix estimés</button></div>
     <input id="q" type="search" placeholder="Chercher un nom ou un code" aria-label="Chercher une carte">
     <div class="bar"><select id="fbox" aria-label="Boîte affichée"></select><button id="ren" hidden>Renommer</button></div>
     <div class="bar"><label for="sort">Trier par</label><select id="sort"><option value="">Dernières scannées</option><option value="r">Rareté</option><option value="p">Prix</option><option value="h">Plus forte hausse</option><option value="n">Nom</option><option value="t">Type de carte</option><option value="a">Attribut</option></select></div>
@@ -723,15 +724,24 @@ $('cam').onclick=e=>{const fm=CAP.focusMode||[];if(e.target.closest('#toast'))re
   setC({pointsOfInterest:[{x,y}],focusMode:fm.includes('single-shot')?'single-shot':'continuous'});
   const g=$('ring');g.style.left=100*x+'%';g.style.top=100*y+'%';g.hidden=false;clearTimeout(ringT);ringT=setTimeout(()=>{g.hidden=true},800)};
 function camOff(){camN++;TR=null;if(v.srcObject){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null}} // pas de caméra allumée pour rien
-// cartes enregistrées sans prix (avant les prix estimés) : elles prennent celui de la base s'il y en a un maintenant
-let zeroDone=false;async function zeroFix(){if(zeroDone)return;zeroDone=true;let ch=false;
-  for(const it of list.filter(x=>!x.lo&&x.id)){const c=await loadCard(it.id).catch(()=>null),p=c&&c[1].find(p=>p[0]===it.s&&p[1]===it.r&&p[2]);if(p){it.lo=p[2];it.hi=p[3];ch=true}}
-  if(ch)save()}
+// prix estimés (recalculés chaque semaine dans la base) : relus pour toutes les cartes avec le bouton (all),
+// sinon, à l'ouverture de la collection, seulement pour les cartes encore sans prix. Les vrais prix, eux, suivent l'historique.
+async function estFix(all){
+  const its=list.filter(x=>x.id&&(all||!x.lo));let n=0;
+  if(all)for(const k of [...cache.keys()])if(/^c\d/.test(k))cache.delete(k); // relire les fichiers du site, pas ceux gardés depuis l'ouverture de l'appli
+  const cs=await Promise.all(its.map(it=>loadCard(it.id).catch(()=>null)));
+  its.forEach((it,i)=>{const p=cs[i]&&cs[i][1].find(p=>p[0]===it.s&&p[1]===it.r&&p[2]);
+    if(p&&(p[6]||!it.lo)&&(p[2]!==it.lo||p[3]!==it.hi)){it.lo=p[2];it.hi=p[3];n++}});
+  if(n)save();return n}
+$('upd').onclick=async()=>{const b=$('upd');b.disabled=true;b.textContent='Mise à jour…';
+  const n=await estFix(true).catch(()=>-1);render();
+  b.textContent=n<0?'Connexion impossible, réessaie':n?'✓ '+n+' prix mis à jour':'✓ Prix estimés déjà à jour';
+  setTimeout(()=>{b.textContent='↻ Mettre à jour les prix estimés';b.disabled=false},4000)};
 function show(t){
   tab=t;$('scan').hidden=t!=='scan';$('coll').hidden=t!=='coll';
   for(const b of $('tabs').children)b.dataset.t===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
   if(t==='scan'){if(IDX)camOn()}
-  else{camOff();render();snapUI().then(render);loadKinds().then(render,()=>{});zeroFix().then(render,()=>{});loadHistory().then(render,()=>{$('chart').dataset.err='Historique des prix indisponible pour le moment (connexion ?).';render()})}
+  else{camOff();render();snapUI().then(render);loadKinds().then(render,()=>{});estFix().then(render,()=>{});loadHistory().then(render,()=>{$('chart').dataset.err='Historique des prix indisponible pour le moment (connexion ?).';render()})}
 }
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.t!==tab)show(b.dataset.t);autoFile()};
 v.onloadedmetadata=place;addEventListener('resize',place);
