@@ -463,7 +463,7 @@ async function loadHistory(){
   // ponytail: une série qui échoue (coupure réseau) reste sans historique jusqu'au rechargement de la page
   await Promise.all([...new Set(list.map(setOf))].filter(p=>PSETS.has(p)&&!H.has(p)).map(p=>getJ('p/'+p+'.json').then(d=>H.set(p,d),()=>H.set(p,{}))));
   let ch=false; // les prix de la collection suivent le dernier relevé, pas celui du jour du scan
-  for(const it of list){const h=hist(it),e=h&&h[3][h[3].length-1]/100;if(e&&e!==it.lo){it.lo=e;if(it.hi<e)it.hi=e;ch=true}}
+  for(const it of list){const h=hist(it),e=h&&h[3][h[3].length-1]/100;if(e&&(e!==it.lo||e!==it.hi)){it.lo=it.hi=e;ch=true}}
   if(ch)try{localStorage.setItem('ygo-live2',JSON.stringify(list))}catch(e){}
 }
 // prix en euros d'une édition à chacune des n dates. h = [début $, [$…], début €, [€…]] en centimes.
@@ -563,7 +563,7 @@ function render(){
   const head=it=>{if(!gk||gk(it)===prev)return'';prev=gk(it);const a=ATT[prev];return`<h3 class="grp">${so==='t'?esc(KN[prev]||'Type inconnu'):so==='m'?esc(prev):a?ico(a)+esc(a[1]):'Autres'}</h3>`};
   $('list').innerHTML=rows.slice(0,limit).map(it=>head(it)+`<button class="row" data-k="${esc(it.k)}"${SELM?` aria-pressed="${SEL.has(it.k)}"`:''}><span>${pic(it.id,1)}</span><span>${esc(it.n)}${it.ph?' 📷':''}<small>${esc(loc(it.s,it.l))} · ${esc(it.r)} · état ${it.e}/5 · ${esc(it.b)} · ${it.l}</small></span><span>×${it.q}</span><span class="p">${it.lo?eur(it.lo*it.q):'—'}${CHG.has(it.k)?'<small>'+pct(CHG.get(it.k))+'</small>':''}</span></button>`).join('');
   $('more').hidden=rows.length<=limit;selUI();
-  $('foot').textContent='Prix : tendance Cardmarket par édition, toutes langues et tous états confondus'+(DAY?', relevée le '+frd(DAY):'')+'. Quand une édition existe en plusieurs versions, c\'est la moins chère qui est comptée. Matricules et raretés par langue : Yugipedia (licence CC BY-SA 4.0). Icônes d\'attribut : Konami, d\'après Yugipedia. Ta collection est enregistrée sur cet appareil : une copie s\'y fait chaque jour, et un fichier de sauvegarde est téléchargé régulièrement. Garde ce fichier ailleurs que sur le téléphone.';
+  $('foot').textContent='Prix : tendance Cardmarket par édition, toutes langues et tous états confondus'+(DAY?', relevée le '+frd(DAY):'')+'. Quand Cardmarket a plusieurs versions d\'une carte dans une extension, c\'est celle dont le prix est le plus proche du prix américain (TCGplayer) de cette édition qui est retenue. Matricules et raretés par langue : Yugipedia (licence CC BY-SA 4.0). Icônes d\'attribut : Konami, d\'après Yugipedia. Ta collection est enregistrée sur cet appareil : une copie s\'y fait chaque jour, et un fichier de sauvegarde est téléchargé régulièrement. Garde ce fichier ailleurs que sur le téléphone.';
 }
 const again=()=>{limit=200;render()};
 $('q').oninput=$('fbox').onchange=$('sort').onchange=$('fext').onchange=again;

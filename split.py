@@ -32,6 +32,8 @@ def merge(base, rows):
     out = []
     for code, r0, lo, hi in base:
         r = RAR.get(r0, r0)
+        if r in JUNK and any(c == code and RAR.get(x, x) not in JUNK for c, x, *_ in base):
+            continue  # « New », « Reprint »… à côté de vraies raretés pour ce matricule : un doublon, pas une rareté de plus
         if r in JUNK:  # la vraie rareté, si Yugipedia n'en donne qu'une pour ce matricule
             real = {x for g, c, _, rs in rows if g == "E" and c == code for x in rs}
             r = real.pop() if len(real) == 1 else "Rareté inconnue"
