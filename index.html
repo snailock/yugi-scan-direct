@@ -723,11 +723,15 @@ $('cam').onclick=e=>{const fm=CAP.focusMode||[];if(e.target.closest('#toast'))re
   setC({pointsOfInterest:[{x,y}],focusMode:fm.includes('single-shot')?'single-shot':'continuous'});
   const g=$('ring');g.style.left=100*x+'%';g.style.top=100*y+'%';g.hidden=false;clearTimeout(ringT);ringT=setTimeout(()=>{g.hidden=true},800)};
 function camOff(){camN++;TR=null;if(v.srcObject){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null}} // pas de caméra allumée pour rien
+// cartes enregistrées sans prix (avant les prix estimés) : elles prennent celui de la base s'il y en a un maintenant
+let zeroDone=false;async function zeroFix(){if(zeroDone)return;zeroDone=true;let ch=false;
+  for(const it of list.filter(x=>!x.lo&&x.id)){const c=await loadCard(it.id).catch(()=>null),p=c&&c[1].find(p=>p[0]===it.s&&p[1]===it.r&&p[2]);if(p){it.lo=p[2];it.hi=p[3];ch=true}}
+  if(ch)save()}
 function show(t){
   tab=t;$('scan').hidden=t!=='scan';$('coll').hidden=t!=='coll';
   for(const b of $('tabs').children)b.dataset.t===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
   if(t==='scan'){if(IDX)camOn()}
-  else{camOff();render();snapUI().then(render);loadKinds().then(render,()=>{});loadHistory().then(render,()=>{$('chart').dataset.err='Historique des prix indisponible pour le moment (connexion ?).';render()})}
+  else{camOff();render();snapUI().then(render);loadKinds().then(render,()=>{});zeroFix().then(render,()=>{});loadHistory().then(render,()=>{$('chart').dataset.err='Historique des prix indisponible pour le moment (connexion ?).';render()})}
 }
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.t!==tab)show(b.dataset.t);autoFile()};
 v.onloadedmetadata=place;addEventListener('resize',place);
