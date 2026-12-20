@@ -63,6 +63,10 @@ dialog header>span{min-width:0;flex:1}.inbox{display:block;margin-top:8px;font-s
 table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;padding:4px 8px 4px 0;border-bottom:1px solid var(--line)}td:last-child,th:last-child{text-align:end}
 .seg{display:flex;gap:6px;margin:6px 0}.seg button{flex:1;text-align:center;min-height:40px;padding:0;font-size:14px}
 .row{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:10px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:8px 0;font-weight:400}
+#fat{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;justify-content:space-between;gap:2px;padding:8px 0;margin-top:-8px;border-bottom:1px solid var(--line)}
+#fat button{flex:1;min-width:0;min-height:44px;padding:0;border:0;background:none;display:grid;place-items:center;border-radius:50%}
+#fat svg{width:34px;height:34px;display:block;border-radius:50%}#fat [aria-pressed=true] svg{outline:3px solid var(--gold);outline-offset:2px}
+#fat:has([aria-pressed=true]) [aria-pressed=false] svg{opacity:.45}#list{scroll-margin-top:70px}.grp svg{width:20px;height:20px;vertical-align:-4px;margin-right:6px}
 .grp{margin:14px 0 2px;font-size:15px;color:var(--gold)}.row img{width:44px;height:auto;border-radius:3px;display:block}.row small{display:block}.row .p{font-weight:600;text-align:end}
 </style>
 </head>
@@ -81,6 +85,7 @@ table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;
     <details><summary>Ce que l'appli lit sur la carte</summary><div id="dbg"><canvas id="cv" width="10" height="10" aria-label="Zone lue par l'appli"></canvas><span id="read">Lu : —</span></div></details>
   </section>
   <section id="coll" hidden>
+    <div id="fat" role="group" aria-label="Filtrer par attribut ou par type"></div>
     <div class="tot"><b id="tEur">0,00 €</b><span id="tChg"></span></div>
     <small id="tNb"></small>
     <div id="chart" class="chart"></div>
@@ -88,7 +93,7 @@ table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;
     <p class="note" id="cNote"></p>
     <input id="q" type="search" placeholder="Chercher un nom ou un code" aria-label="Chercher une carte">
     <div class="bar"><select id="fbox" aria-label="Boîte affichée"></select><button id="ren" hidden>Renommer</button></div>
-    <div class="bar"><label for="sort">Trier par</label><select id="sort"><option value="">Dernières scannées</option><option value="r">Rareté</option><option value="p">Prix</option><option value="h">Plus forte hausse</option><option value="n">Nom</option><option value="t">Type de carte</option></select></div>
+    <div class="bar"><label for="sort">Trier par</label><select id="sort"><option value="">Dernières scannées</option><option value="r">Rareté</option><option value="p">Prix</option><option value="h">Plus forte hausse</option><option value="n">Nom</option><option value="t">Type de carte</option><option value="a">Attribut</option></select></div>
     <div class="bar"><label for="ftype">Type</label><select id="ftype"><option value="">Tous les types</option></select></div>
     <div id="list"></div>
     <button id="more" hidden>Afficher les suivantes</button>
@@ -462,11 +467,30 @@ const RARS=RANK.filter(r=>r!=='Starfoil'&&r!=='PLatinum Secret Rare'); // au cho
 // type de chaque carte (t.json, voir split.py) : KIND = identifiant -> rang dans KN ; chargé avec la Collection
 let KN=[],KIND=new Map;const kindOf=it=>KIND.has(it.id)?KIND.get(it.id):99;
 const GRP=[['M','Monstres',/^Monstre/],['S','Magies',/^Magie/],['T','Pièges',/iège/]];
+// attributs des monstres, puis magies et pièges : pictogrammes dessinés ici (blanc sur un rond de couleur), dans l'ordre du tri
+const ATT=[['LIGHT','Lumière','#c99a06','<circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" stroke="#fff" stroke-width="2" stroke-linecap="round"/>'],
+  ['DARK','Ténèbres','#5b2d8e','<path d="M15.5 4.5a8 8 0 1 0 4 12.5 6.5 6.5 0 0 1-4-12.5z"/>'],
+  ['EARTH','Terre','#7a5a2e','<path d="M3 18.5l6-10 3.5 5.5 2.5-3.5 6 8z"/>'],
+  ['WATER','Eau','#1f6fc4','<path d="M12 3.5c3 4 5.5 7 5.5 10.5a5.5 5.5 0 0 1-11 0C6.5 10.5 9 7.5 12 3.5z"/>'],
+  ['FIRE','Feu','#d23b1f','<path d="M12 3c1 3 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.2-4 2.5-5 0 2 .8 3.2 2 3.5C11 9 10.5 6 12 3z"/>'],
+  ['WIND','Vent','#2e9446','<path d="M3 9h10a3 3 0 1 0-3-3M3 13h14a3 3 0 1 1-3 3M3 17h7" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>'],
+  ['DIVINE','Divin','#b5741a','<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>'],
+  ['S','Magie','#16917d','<path d="M12 2.5l2.2 7.3 7.3 2.2-7.3 2.2-2.2 7.3-2.2-7.3L2.5 12l7.3-2.2z"/>'],
+  ['T','Piège','#b03c72','<path d="M3 17h18M4 17l2.5-7 2.5 7 3-9 3 9 2.5-7 2.5 7" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>']];
+const ico=a=>`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="${a[2]}"/><g fill="#fff" transform="translate(3.6 3.6) scale(.7)">${a[3]}</g></svg>`;
+let FA='',ATTR=new Map; // FA : icône choisie ('' = toutes les cartes) ; ATTR : identifiant -> attribut
+const attOf=it=>ATTR.get(it.id)||(/^Magie/.test(KN[kindOf(it)])?'S':/iège/.test(KN[kindOf(it)])?'T':'');
+$('fat').innerHTML=ATT.map(a=>`<button data-a="${a[0]}" aria-pressed="false" aria-label="${a[1]}" title="${a[1]}">${ico(a)}</button>`).join('');
+$('fat').onclick=e=>{const b=e.target.closest('button');if(!b)return;FA=FA===b.dataset.a?'':b.dataset.a; // même icône une 2e fois : toutes les cartes
+  for(const x of $('fat').children)x.setAttribute('aria-pressed',x.dataset.a===FA);$('ftype').value='';again();
+  if(scrollY>$('list').offsetTop-80)$('list').scrollIntoView()}; // déjà dans la liste : on reste au début de la liste filtrée
 const loadKinds=()=>once('t',()=>getJ('t.json')).then(j=>{if(KN.length)return;KN=j.k;j.i.forEach((ids,i)=>{for(const id of ids)KIND.set(id,i)});
+  for(const [a,ids] of Object.entries(j.a||{}))for(const id of ids)ATTR.set(id,a);
   $('ftype').innerHTML='<option value="">Tous les types</option>'+GRP.map(([v,n])=>`<option value="${v}">${n}</option>`).join('')+'<optgroup label="Détail">'+KN.map((n,i)=>`<option value="${i}">${esc(n)}</option>`).join('')+'</optgroup>'});
 const CHG=new Map; // évolution de chaque ligne sur la période affichée
 const byName=(a,b)=>a.n.localeCompare(b.n,'fr');
-const SORT={t:(a,b)=>kindOf(a)-kindOf(b)||byName(a,b),r:(a,b)=>RANK.indexOf(b.r)-RANK.indexOf(a.r)||byName(a,b),p:(a,b)=>b.lo-a.lo||byName(a,b),h:(a,b)=>(CHG.get(b.k)||0)-(CHG.get(a.k)||0)||byName(a,b),n:byName};
+const attN=it=>{const i=ATT.findIndex(a=>a[0]===attOf(it));return i<0?99:i};
+const SORT={t:(a,b)=>kindOf(a)-kindOf(b)||byName(a,b),a:(a,b)=>attN(a)-attN(b)||kindOf(a)-kindOf(b)||byName(a,b),r:(a,b)=>RANK.indexOf(b.r)-RANK.indexOf(a.r)||byName(a,b),p:(a,b)=>b.lo-a.lo||byName(a,b),h:(a,b)=>(CHG.get(b.k)||0)-(CHG.get(a.k)||0)||byName(a,b),n:byName};
 const PERS=[[26,'6 mois'],[52,'1 an'],[104,'2 ans'],[1e9,'Tout']];let PER=1e9,limit=200,DAY=''; // période en semaines
 $('per').innerHTML=PERS.map(([w,t])=>`<button data-w="${w}" aria-pressed="${w===PER}">${t}</button>`).join('');
 const t0=()=>Math.max(0,DATES.length-1-PER);
@@ -474,9 +498,9 @@ function render(){
   if(tab!=='coll')return;
   const q=nk($('q').value),fb=$('fbox').value,ft=$('ftype').value,g=GRP.find(x=>x[0]===ft);
   const okT=!ft?()=>1:g?it=>g[2].test(KN[kindOf(it)]||''):it=>kindOf(it)===+ft; // Monstres / Magies / Pièges, ou un type précis
-  const vis=list.filter(it=>(!fb||it.b===fb)&&okT(it)&&(!q||nk(it.n+it.s+loc(it.s,it.l)).includes(q)));
+  const fa=ATT.find(a=>a[0]===FA),vis=list.filter(it=>(!fb||it.b===fb)&&okT(it)&&(!fa||attOf(it)===FA)&&(!q||nk(it.n+it.s+loc(it.s,it.l)).includes(q)));
   let tot=0,nb=0;for(const it of vis){tot+=it.lo*it.q;nb+=it.q}
-  $('tEur').textContent=eur(tot);$('tNb').textContent=nb+' carte'+(nb>1?'s':'')+(fb?' · '+fb:'')+(ft?' · '+$('ftype').selectedOptions[0].text:'')+(q?' · recherche':'');
+  $('tEur').textContent=eur(tot);$('tNb').textContent=nb+' carte'+(nb>1?'s':'')+(fb?' · '+fb:'')+(ft?' · '+$('ftype').selectedOptions[0].text:'')+(fa?' · '+fa[1]:'')+(q?' · recherche':'');
   $('ren').hidden=!fb;CHG.clear();$('tChg').textContent='';$('per').hidden=!vis.length||!DATES;
   if(!vis.length){$('chart').innerHTML='';$('cNote').textContent=list.length?'Aucune carte ne correspond.':'Ta collection est vide : va dans Scanner et présente une carte à la caméra.'+(SN.length?' Des copies automatiques de ta collection existent : ouvre « Copies automatiques » plus bas pour revenir à l\'une d\'elles.':'')}
   else if(!DATES)$('cNote').textContent=$('chart').dataset.err||'Chargement de l\'historique des prix…';
@@ -491,13 +515,16 @@ function render(){
   }
   fileLine();
   const cmp=SORT[$('sort').value],rows=cmp?[...vis].sort(cmp):vis; // sinon : dans l'ordre du scan, la dernière en haut
-  let prev=-1;const head=it=>{if($('sort').value!=='t'||kindOf(it)===prev)return'';prev=kindOf(it);return`<h3 class="grp">${esc(KN[prev]||'Type inconnu')}</h3>`}; // trié par type : un titre par type
+  // trié par type ou par attribut : un titre par groupe
+  const so=$('sort').value,gk=so==='t'?kindOf:so==='a'?attN:null;let prev=-1;
+  const head=it=>{if(!gk||gk(it)===prev)return'';prev=gk(it);const a=ATT[prev];return`<h3 class="grp">${so==='t'?esc(KN[prev]||'Type inconnu'):a?ico(a)+esc(a[1]):'Autres'}</h3>`};
   $('list').innerHTML=rows.slice(0,limit).map(it=>head(it)+`<button class="row" data-k="${esc(it.k)}"><span>${pic(it.id,1)}</span><span>${esc(it.n)}${it.ph?' 📷':''}<small>${esc(loc(it.s,it.l))} · ${esc(it.r)} · état ${it.e}/5 · ${esc(it.b)} · ${it.l}</small></span><span>×${it.q}</span><span class="p">${it.lo?eur(it.lo*it.q):'—'}${CHG.has(it.k)?'<small>'+pct(CHG.get(it.k))+'</small>':''}</span></button>`).join('');
   $('more').hidden=rows.length<=limit;
   $('foot').textContent='Prix : tendance Cardmarket par édition, toutes langues et tous états confondus'+(DAY?', relevée le '+frd(DAY):'')+'. Quand une édition existe en plusieurs versions, c\'est la moins chère qui est comptée. Matricules et raretés par langue : Yugipedia (licence CC BY-SA 4.0). Ta collection est enregistrée sur cet appareil : une copie s\'y fait chaque jour, et un fichier de sauvegarde est téléchargé régulièrement. Garde ce fichier ailleurs que sur le téléphone.';
 }
 const again=()=>{limit=200;render()};
-$('q').oninput=$('fbox').onchange=$('sort').onchange=$('ftype').onchange=again;
+$('q').oninput=$('fbox').onchange=$('sort').onchange=again;
+$('ftype').onchange=()=>{FA='';for(const x of $('fat').children)x.setAttribute('aria-pressed','false');again()}; // type précis ou icône : l'un ou l'autre
 $('more').onclick=()=>{limit+=200;render()};
 $('per').onclick=e=>{const b=e.target.closest('button');if(!b)return;PER=+b.dataset.w;for(const x of $('per').children)x.setAttribute('aria-pressed',x===b);render()};
 $('ren').onclick=()=>{const old=$('fbox').value,n=(prompt('Nouveau nom de « '+old+' » :',old)||'').trim().slice(0,40);if(!n||n===old)return;

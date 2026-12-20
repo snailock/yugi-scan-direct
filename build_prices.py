@@ -75,6 +75,7 @@ for c in ygo:
 assert len(cards) > 10000 and priced > total * 0.8, f"données anormales : {len(cards)} cartes, {priced}/{total} éditions avec prix"
 # type de chaque carte (« Spell Card|Quick-Play »…), pour trier la collection : split.py en tire t.json
 kinds = {c["id"]: c["type"] + ("|" + c.get("race", "") if c["type"] in ("Spell Card", "Trap Card") else "") for c in ygo}
-json.dump({"d": datetime.date.today().isoformat(), "r": rar, "c": cards, "t": kinds},
+attrs = {c["id"]: c["attribute"] for c in ygo if c.get("attribute")}  # FIRE, WATER… (monstres seulement)
+json.dump({"d": datetime.date.today().isoformat(), "r": rar, "c": cards, "t": kinds, "a": attrs},
           open("prices.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print(f"{len(cards)} cartes, {priced}/{total} éditions avec prix -> prices.json")

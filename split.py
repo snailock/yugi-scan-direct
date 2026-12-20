@@ -110,7 +110,7 @@ os.makedirs(outc)
 for b, cs in cards.items():
     raw = json.dumps(cs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     open(os.path.join(outc, f"{b}.json"), "wb").write(raw)
-# type de carte, pour trier et filtrer la collection : {"k": [libellés dans l'ordre du tri], "i": [[identifiants de ce type], …]}
+# type et attribut de carte, pour trier et filtrer la collection : {"k": [libellés dans l'ordre du tri], "i": [[identifiants de ce type], …], "a": {attribut: [identifiants]}}
 KINDS = ["Monstre normal", "Monstre à effet", "Monstre rituel", "Monstre fusion", "Monstre synchro", "Monstre Xyz", "Monstre pendule", "Monstre lien",
          "Magie normale", "Magie jeu-rapide", "Magie continue", "Magie d'équipement", "Magie de terrain", "Magie rituelle",
          "Piège normal", "Piège continu", "Contre-piège", "Jeton", "Compétence"]
@@ -135,7 +135,11 @@ byk = [[] for _ in KINDS]
 for cid, t in P.get("t", {}).items():
     byk[kind(t)].append(int(cid))
 assert sum(map(len, byk)) > 10000, "types de cartes absents de prices.json : relancer build_prices.py"
-json.dump({"k": KINDS, "i": [sorted(x) for x in byk]}, open(os.path.join(os.path.dirname(__file__), "t.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+bya = collections.defaultdict(list)  # attribut des monstres : {"FIRE": [identifiants], …}
+for cid, a in P.get("a", {}).items():
+    bya[a].append(int(cid))
+assert len(bya) >= 6, "attributs absents de prices.json : relancer build_prices.py"
+json.dump({"k": KINDS, "i": [sorted(x) for x in byk], "a": {a: sorted(x) for a, x in sorted(bya.items())}}, open(os.path.join(os.path.dirname(__file__), "t.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 # recherche par nom : [[identifiant, nom affiché, nom anglais s'il est différent, nom japonais], …]
 open(os.path.join(os.path.dirname(__file__), "n.json"), "wb").write(
     json.dumps([[i, a, "" if a == b else b, j] for i, a, b, j in NAMES], ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
