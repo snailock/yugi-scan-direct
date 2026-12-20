@@ -64,6 +64,28 @@ def merge(base, rows):
     return out + list(extra.values())
 
 
+def fill(ps, cp):
+    """Éditions sans prix (rareté française absente côté anglais, cartes japonaises…) : prix estimé d'après l'anglais, marqué par un 1 en 7e position.
+    Dans l'ordre : prix médian des éditions de même rareté, sinon le même matricule dans une autre rareté, sinon l'édition la moins chère,
+    sinon le prix de la carte chez YGOPRODeck (cp). Pas de clé de prix vers l'édition modèle : changer de langue doit retrouver la vraie édition."""
+    priced = sorted((p for p in ps if p[2] > 0), key=lambda p: p[2])
+    for p in ps:
+        if p[2] > 0:
+            continue
+        same = [q for q in priced if canon(q[1]) == canon(p[1])]
+        num = [q for q in priced if ck(q[0]) and ck(q[0]) == ck(p[0])]
+        v = same[len(same) // 2][2] if same else num[0][2] if num else priced[0][2] if priced else cp
+        if v:
+            p[2:] = [v, v, p[4], p[5] if len(p) > 5 else 0, 1]
+    return ps
+
+
+assert fill([["A-FR1", "Rare", 0, 0, 2], ["A-EN1", "Super Rare", 9, 9, 1], ["B-EN2", "Rare", 2, 3, 1], ["C-EN3", "Rare", 5, 5, 1], ["D-EN4", "Rare", 7, 7, 1],
+             ["A-FR5", "Ultra Rare", 0, 0, 2], ["A-EN5", "Common", 1, 1, 1], ["E-JP6", "Secret Rare", 0, 0, 4, "X|Y"]], 0) == [
+    ["A-FR1", "Rare", 5, 5, 2, 0, 1], ["A-EN1", "Super Rare", 9, 9, 1], ["B-EN2", "Rare", 2, 3, 1], ["C-EN3", "Rare", 5, 5, 1], ["D-EN4", "Rare", 7, 7, 1],
+    ["A-FR5", "Ultra Rare", 1, 1, 2, 0, 1], ["A-EN5", "Common", 1, 1, 1], ["E-JP6", "Secret Rare", 1, 1, 4, "X|Y", 1]]
+assert fill([["B-1", "Rare", 0, 0, 7]], 4) == [["B-1", "Rare", 4, 4, 7, 0, 1]] and fill([["B-1", "Rare", 0, 0, 7]], 0) == [["B-1", "Rare", 0, 0, 7]]
+
 B = [["LOB-001", "Ultra Rare", 5, 9], ["SOD-EN001", "New", 1, 1]]
 assert merge(B, [["E", "LOB-001", "Legend", ["Ultra Rare"]], ["E", "SOD-EN001", "Soul", ["Rare"]], ["F", "LDD-F001", "Legend", ["Ultra Rare"]],
                  ["F", "SOD-FR001", "Soul", ["Rare", "Ultimate Rare"]], ["J", "", "Starter Box", ["Ultra Rare"]]]) == [
@@ -75,10 +97,10 @@ byid, exact, used, NAMES, ALL = {c[0]: c for c in L["c"] if c[0]}, {c[1]: c for 
 twice = collections.Counter(nk(c[1]) for c in L["c"])
 near = {nk(c[1]): c for c in L["c"] if twice[nk(c[1])] == 1}  # « Rai-Mei » et « Raimei » sont deux cartes
 full = lambda c: [[g, code, L["s"][s], [ABR.get(L["r"][r], L["r"][r]) for r in rs]] for g, code, s, rs in c[4]]
-for cid, name, _, printings, fr in P["c"]:
+for cid, name, cp, printings, fr in P["c"]:
     c = exact.get(name) or byid.get(cid) or near.get(nk(name)) or [0, "", "", "", []]  # le nom d'abord : les deux sources n'ont pas toujours le même mot de passe
     used.add(c[1])
-    ALL[cid] = (fr or c[2] or name, merge([[code, P["r"][r], lo, hi] for code, r, lo, hi in printings], full(c)))
+    ALL[cid] = (fr or c[2] or name, fill(merge([[code, P["r"][r], lo, hi] for code, r, lo, hi in printings], full(c)), cp))
     NAMES.append([cid, ALL[cid][0], name, c[3]])
 for c in L["c"]:  # cartes que la base des prix ne connaît pas : sans image ni prix, mais on peut les trouver par matricule ou par nom
     if c[0] and c[1] not in used and c[0] not in ALL:
@@ -90,7 +112,7 @@ sets = collections.defaultdict(lambda: collections.defaultdict(list))
 for cid, (name, ps) in ALL.items():
     for code, r, lo, hi, *more in ps:
         k = ck(code)
-        if k:  # [nom affiché, code, rareté, prix bas, prix haut, identifiant de la carte, langues, clé de prix]
+        if k:  # [nom affiché, code, rareté, prix bas, prix haut, identifiant de la carte, langues, clé de prix, 1 si prix estimé]
             sets[k.split("-")[0]][k].append([name, code, r, lo, hi, cid, *more])
 
 out = os.path.join(os.path.dirname(__file__), "d")
@@ -99,7 +121,7 @@ os.makedirs(out)
 for prefix, keys in sets.items():
     raw = json.dumps(keys, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     open(os.path.join(out, prefix + ".json"), "wb").write(raw)
-# cartes par paquets (c/0.json … c/511.json) : identifiant -> [nom, [[code, rareté, prix bas, prix haut, langues, clé de prix], …]],
+# cartes par paquets (c/0.json … c/511.json) : identifiant -> [nom, [[code, rareté, prix bas, prix haut, langues, clé de prix, 1 si prix estimé], …]],
 # pour proposer les éditions d'une carte reconnue par son illustration
 cards = collections.defaultdict(dict)
 for cid, (name, ps) in ALL.items():
