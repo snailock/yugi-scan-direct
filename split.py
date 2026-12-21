@@ -167,6 +167,6 @@ json.dump({"k": KINDS, "i": [sorted(x) for x in byk], "a": {a: sorted(x) for a, 
 # recherche par nom : [[identifiant, nom affiché, nom anglais s'il est différent, nom japonais], …]
 open(os.path.join(os.path.dirname(__file__), "n.json"), "wb").write(
     json.dumps([[i, a, "" if a == b else b, j] for i, a, b, j in NAMES], ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-json.dump({"d": P["d"], "p": sorted(sets)}, open(os.path.join(out, "_index.json"), "w"), separators=(",", ":"))
+json.dump({"d": P["d"], "p": sorted(sets), "x": P.get("x", {})}, open(os.path.join(out, "_index.json"), "w"), separators=(",", ":"))  # x : série -> extension Cardmarket
 assert len(sets) > 500
 print(len(sets), "sets ->", out)

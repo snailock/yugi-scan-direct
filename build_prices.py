@@ -67,6 +67,15 @@ for sn, names in sets.items():
         if j >= 0.5:
             set2exp[sn] = e
 
+# extension Cardmarket de chaque série (« LOB »…) : « Voir sur Cardmarket » y limite sa recherche, le pare-feu de Cardmarket bloquant
+# les liens directs vers un produit (split.py la met dans d/_index.json)
+xp = collections.defaultdict(collections.Counter)
+for c in ygo:
+    for s in c.get("card_sets", []):
+        if s["set_name"] in set2exp:
+            xp[s["set_code"].split("-")[0]][set2exp[s["set_name"]]] += 1
+xp = {k: v.most_common(1)[0][0] for k, v in xp.items()}
+
 RANK = ["Common", "Short Print", "Super Short Print", "Starfoil Rare", "Mosaic Rare", "Shatterfoil Rare", "Rare", "Super Rare", "Ultra Rare",
         "Ultra Rare (Pharaoh's Rare)", "Secret Rare", "Ultimate Rare", "Gold Rare", "Ghost Rare", "Platinum Secret Rare", "Prismatic Secret Rare",
         "Collector's Rare", "Quarter Century Secret Rare", "Starlight Rare", "Grand Master Rare"]
@@ -116,6 +125,7 @@ assert len(cards) > 10000 and priced > total * 0.8, f"données anormales : {len(
 # type de chaque carte (« Spell Card|Quick-Play »…), pour trier la collection : split.py en tire t.json
 kinds = {c["id"]: c["type"] + ("|" + c.get("race", "") if c["type"] in ("Spell Card", "Trap Card") else "") for c in ygo}
 attrs = {c["id"]: c["attribute"] for c in ygo if c.get("attribute")}  # FIRE, WATER… (monstres seulement)
-json.dump({"d": DAY, "r": rar, "c": cards, "t": kinds, "a": attrs},
+assert len(xp) > 300, f"extensions Cardmarket anormales : {len(xp)} séries"
+json.dump({"d": DAY, "r": rar, "c": cards, "t": kinds, "a": attrs, "x": xp},
           open("prices.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print(f"{len(cards)} cartes, {priced}/{total} éditions avec prix -> prices.json")
