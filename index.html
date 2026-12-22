@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#150d26">
 <title>Ma collection Yu-Gi-Oh</title>
+<link rel="icon" href="ico/app-192.png"><link rel="apple-touch-icon" href="ico/app-180.png">
 <style>
 :root{color-scheme:dark;--bg:#150d26;--ink:#f1ecff;--soft:#a9a0c6;--line:#33264f;--gold:#ffd23f;--card:#1f1438;--up:#5ad67d;--down:#ff8a8a}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
@@ -29,8 +30,13 @@ small{font-size:13px;color:var(--soft)}
 video{width:100%;height:auto;display:block}
 #guide{position:absolute;border:2px solid #fff;border-radius:8px;box-shadow:0 0 0 999px #0007}
 #band{position:absolute;left:40%;top:67%;width:58%;height:12%;border:2px solid var(--gold);border-radius:4px}
-#toast{position:absolute;left:8px;right:8px;top:8px;display:flex;gap:10px;align-items:center;padding:6px;background:#000d;border:2px solid var(--gold);border-radius:10px;line-height:1.3}
-#toast img{flex:none;width:52px;height:auto;border-radius:4px}#toast span{flex:1}#toast b{display:block}#toast button{flex:none;min-height:40px;padding:0 10px;font-size:14px}
+#camW,#man{position:relative}
+#toast{position:absolute;left:8px;right:8px;bottom:-24px;z-index:1;display:flex;gap:10px;align-items:center;padding:6px;background:#000d;border:2px solid var(--gold);border-radius:10px;line-height:1.3}
+#man #toast{left:0;right:0;bottom:calc(100% + 4px)} /* carte tapée à la main : juste au-dessus du champ, visible avec le clavier ouvert */
+#toast img{display:block;width:52px;height:auto;border-radius:4px}#toast>div{flex:1}#toast b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} /* nom sur une ligne, et la confirmation dépasse sous l'image : le cadre jaune reste dégagé pour la carte suivante */
+.tb{display:flex;justify-content:space-between;gap:24px;margin-top:6px}#toP{min-width:72px;text-align:center}
+#full,#neuf{margin:0 0 8px;padding:10px;background:var(--card);border:2px solid var(--gold);border-radius:10px;font-size:15px}#full{position:sticky;top:0;z-index:4;border-color:var(--down)}
+#full button,#neuf button{display:block;margin-top:8px}
 #sess{margin:8px 0 0;text-align:center}
 #ring{position:absolute;width:60px;height:60px;margin:-30px 0 0 -30px;border:2px solid var(--gold);border-radius:50%;pointer-events:none}
 #ctl input[type=range]{flex:1;accent-color:var(--gold);min-height:44px}#ctl .lab{margin:4px 0}
@@ -60,6 +66,8 @@ dialog header>span{min-width:0;flex:1}.inbox{display:block;margin-top:8px;font-s
 #fiche header img{width:128px}.zoom{flex:none;min-height:0;padding:0;border:0;background:none}
 #big img{display:block;width:100%;max-height:52dvh;object-fit:contain;border-radius:10px}#big small{display:block;color:var(--soft)}#fiche>.go{position:sticky;bottom:0} /* « Fermer » reste sous le pouce quand la fiche défile */
 /* collection */
+.sec{border-top:1px solid var(--line)}#coll summary{min-height:44px;padding:10px 0}.sec>summary{font-size:16px;line-height:24px;color:var(--ink)}.sec>summary b{color:var(--gold)}
+#per button{min-height:44px}
 .tot{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:4px 0 0}.tot b{font-size:30px;color:var(--gold)}
 .up{color:var(--up);font-style:normal}.down{color:var(--down);font-style:normal}
 .chart svg{display:block;width:100%;touch-action:pan-y}
@@ -78,11 +86,14 @@ table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;
 </head>
 <body>
 <div class="w">
+  <div id="full" role="alert" hidden><b>Ta collection n'est plus enregistrée sur ce téléphone</b> (mémoire pleine ou bloquée). Tes derniers changements seront perdus si tu fermes la page : sauvegarde-la dans un fichier, puis libère de la place.<button>Sauvegarder dans un fichier</button></div>
+  <div id="neuf" hidden><b>Tu avais déjà des cartes ?</b> Elles ne sont pas perdues : elles sont restées dans ton navigateur. Ouvre la page là-bas, puis Collection, « Sauvegarde », « Sauvegarder dans un fichier ». Reviens ensuite ici et touche :<button>Restaurer une sauvegarde</button></div>
   <section id="scan">
     <div class="bar"><label for="box">Ranger dans</label><select id="box"></select></div>
     <div class="seg" id="mode" role="group" aria-label="Ce que le scanner regarde"><button data-m="all">Carte entière</button><button data-m="code">Matricule seul</button></div>
     <p id="msg" role="status">Chargement…</p>
-    <div id="cam"><video id="v" playsinline muted autoplay></video><div id="guide"><div id="band"></div></div><div id="toast" role="status" hidden></div><div id="ring" hidden></div></div>
+    <div id="camW"><div id="cam"><video id="v" playsinline muted autoplay></video><div id="guide"><div id="band"></div></div><div id="ring" hidden></div></div>
+      <div id="toast" hidden><span id="toI"></span><div><div id="toT" role="status"></div><div class="tb"><button type="button" id="toP" aria-label="+1 : ajouter un autre exemplaire identique">+1</button><button type="button" id="toX" aria-label="Annuler le dernier ajout">Annuler</button></div></div></div></div>
     <div id="ctl"></div>
     <label for="manC" class="note" style="display:block">Reflets, carte illisible ? Tape son matricule ou son nom :</label>
     <form id="man" class="bar" style="margin-top:0"><select id="manX" aria-label="Extension déjà enregistrée"></select><input id="manC" type="search" placeholder="LOB-FR001 ou Magicien Sombre" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="search"><button>Chercher</button></form>
@@ -94,23 +105,29 @@ table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;
     <div class="tot"><b id="tEur">0,00 €</b><span id="tChg"></span></div>
     <small id="tEst" style="display:block" hidden></small>
     <small id="tNb"></small>
-    <div id="chart" class="chart"></div>
-    <div class="seg" id="per" role="group" aria-label="Période de la courbe"></div>
-    <p class="note" id="cNote"></p>
-    <div class="links"><button id="upd">↻ Mettre à jour les prix estimés</button></div>
     <input id="q" type="search" placeholder="Chercher un nom ou un code" aria-label="Chercher une carte">
     <div class="bar"><select id="fbox" aria-label="Boîte affichée"></select><button id="ren" hidden>Renommer</button></div>
-    <div class="bar"><label for="sort">Trier par</label><select id="sort"><option value="">Dernières scannées</option><option value="r">Rareté</option><option value="p">Prix</option><option value="h">Plus forte hausse</option><option value="n">Nom</option><option value="m">Matricule</option><option value="t">Type de carte</option><option value="a">Attribut</option></select></div>
-    <div id="fat" role="group" aria-label="Filtrer par attribut, magie ou piège"></div>
-    <div class="bar"><label for="ftype">Type</label><select id="ftype"><option value="">Tous les types</option></select></div>
-    <div class="bar"><label for="fext">Extension</label><select id="fext"><option value="">Toutes les extensions</option></select></div>
-    <div class="links"><button id="selB">Sélectionner plusieurs cartes</button></div>
+    <details class="sec" id="dC"><summary>Courbe</summary>
+      <div id="chart" class="chart"></div>
+      <div class="seg" id="per" role="group" aria-label="Période de la courbe"></div>
+      <p class="note" id="cNote"></p>
+    </details>
+    <details class="sec" id="dF"><summary id="dFs">Trier et filtrer</summary>
+      <div class="bar"><label for="sort">Trier par</label><select id="sort"><option value="">Dernières scannées</option><option value="r">Rareté</option><option value="p">Prix</option><option value="h">Plus forte hausse</option><option value="n">Nom</option><option value="m">Matricule</option><option value="t">Type de carte</option><option value="a">Attribut</option></select></div>
+      <div id="fat" role="group" aria-label="Filtrer par attribut, magie ou piège"></div>
+      <div class="bar"><label for="ftype">Type</label><select id="ftype"><option value="">Tous les types</option></select></div>
+      <div class="bar"><label for="fext">Extension</label><select id="fext"><option value="">Toutes les extensions</option></select></div>
+    </details>
+    <button id="fClr" style="margin-bottom:8px" hidden>✕ Enlever les filtres</button>
+    <details class="sec" id="dS"><summary id="dSs">Sauvegarde</summary>
+      <div class="links"><button id="save">Sauvegarder dans un fichier</button><label class="btn">Restaurer une sauvegarde<input class="vh" id="load" type="file" accept="application/json,.json,text/plain,.txt"></label><button id="share" hidden>Envoyer la sauvegarde</button></div>
+      <p class="note" id="fLast"></p>
+      <details id="sn"><summary id="snS">Copies automatiques (0)</summary><div id="snL"></div></details>
+    </details>
+    <div class="links"><button id="selB">Sélectionner</button><button id="upd">↻ Actualiser les prix</button></div>
     <div id="list"></div>
     <button id="more" hidden>Afficher les suivantes</button>
     <div id="selA" hidden><span id="selN"></span><button id="selAll">Tout</button><select id="selTo" aria-label="Ranger les cartes sélectionnées dans"></select><button id="selX">Annuler</button></div>
-    <div class="links" style="margin-top:14px"><button id="save">Sauvegarder dans un fichier</button><label class="btn">Restaurer une sauvegarde<input class="vh" id="load" type="file" accept="application/json,.json,text/plain,.txt"></label><button id="share" hidden>Envoyer la sauvegarde</button></div>
-    <p class="note" id="fLast"></p>
-    <details id="sn"><summary id="snS">Copies automatiques (0)</summary><div id="snL"></div></details>
     <p class="note" id="foot"></p>
   </section>
 </div>
@@ -126,6 +143,9 @@ table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:start;
 const $=id=>document.getElementById(id);
 // réglages retenus sur l'appareil : une mémoire pleine ou interdite ne doit jamais bloquer l'appli
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,x)=>{try{localStorage.setItem(k,x)}catch(e){}};
+// icône sur l'écran d'accueil. Pas de manifeste sur iPhone et iPad : une appli installée y a sa propre mémoire, vide, et la collection semblerait perdue
+if(!/iP(hone|ad|od)/.test(navigator.userAgent)&&!(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.append(l)}
+const APP=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches; // ouverte depuis l'écran d'accueil
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const eur=n=>n.toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
 const money=(lo,hi)=>!lo?'—':hi>lo?eur(lo)+' – '+eur(hi):eur(lo);
@@ -133,6 +153,9 @@ const money=(lo,hi)=>!lo?'—':hi>lo?eur(lo)+' – '+eur(hi):eur(lo);
 const price=(lo,hi,f)=>lo?(f===1?'≈\u00a0':'')+money(lo,hi)+(f===2?'\u00a0*':''):'—',cost=x=>price(x[3],x[4],x[8]);
 const EST='≈ : pas de prix pour cette version exacte, estimé d\'après la version la plus proche.',VER='* Plusieurs versions sur Cardmarket : prix à vérifier.';
 console.assert(cost([,,,2,2])===eur(2)&&cost([,,,2,2,0,7,0,1])==='≈\u00a0'+eur(2)&&cost([,,,2,2,0,7,0,2])===eur(2)+'\u00a0*'&&cost([,,,0,0,0,7,0,1])==='—','cost');
+// « mon prix » tapé à la main : 12,50 ou 12.50 -> 12.5 ; ,50 -> 0.5 ; vide -> 0 (prix automatique) ; autre chose -> null (refusé)
+const eurIn=t=>{t=t.trim();if(!t)return 0;const n=/^(\d{1,6}|\d{1,3}\s\d{3})?([.,]\d{0,2})?\s?€?$/.test(t)?+t.replace(/[\s€]/g,'').replace(',','.'):0;return n||null};
+console.assert(eurIn('12,50')===12.5&&eurIn('12.50')===12.5&&eurIn('1 200 €')===1200&&eurIn(',50')===.5&&eurIn('12,')===12&&eurIn(' ')===0&&['abc',',','€','-3','0','1.200','12€50','1e5','12,505'].every(t=>eurIn(t)===null),'eurIn');
 const nk=s=>String(s).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'');
 // clé de code sans la région : LOB-FR001, LOB-EN001 et LOB-E001 -> LOB-001
 const ck=s=>{const m=String(s).toUpperCase().replace(/\s/g,'').match(/^([A-Z0-9]+)-([A-Z0-9]+)$/);
@@ -145,7 +168,8 @@ let IDX=null,XP={},HDB=null,worker=null,busy=false,tab='scan';
 let lastKey='',seen=0;      // dernier code lu, avec sa carte, et nombre de lectures consécutives
 let cand=null;              // carte reconnue par son illustration : {id, n: images consécutives, since}
 let lock=0,lockSeen=0;      // carte déjà traitée, tant qu'elle reste devant la caméra
-const setLock=id=>{lock=id;lockSeen=Date.now()};
+const setLock=id=>{lock=id;lockSeen=Date.now();typed=false};
+let typed=false;            // la carte proposée vient de la saisie à la main, pas du scanner : place de la confirmation
 let manBusy=false;          // recherche tapée à la main en cours
 const taken=()=>$('ask').open||tab!=='scan'||manBusy||document.activeElement===$('manC')&&!!$('manC').value; // le scanner n'ouvre rien : fenêtre déjà ouverte, autre onglet, matricule en train d'être tapé
 
@@ -175,21 +199,42 @@ const lgOf=card=>card[1].length?ONLY[card[1].reduce((a,p)=>a|(p[4]||7),0)]||'':'
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 let cur=lsGet('ygo-box')||'Boîte 1';                                           // boîte où vont les cartes scannées
 let lastE=+lsGet('ygo-etat')||5,lastL=lsGet('ygo-lang2')||'FR'; // état et langue de la dernière carte ajoutée, repris pour la suivante (langue : seulement si le matricule n'est pas lu, voir ask)
-// une ligne : {k: identifiant, n: nom, s: code, r: rareté, lo/hi: prix, q: quantité, id: carte, e: état 1-5, b: boîte, l: langue, p: clé de prix si ce n'est pas « s|r », ph: 1 si photo}
+// une ligne : {k: identifiant, n: nom, s: code, r: rareté, lo/hi: prix, q: quantité, id: carte, e: état 1-5, b: boîte, l: langue, p: clé de prix si ce n'est pas « s|r », ph: 1 si photo (rangée sous k), mp: « mon prix » d'un exemplaire, tapé à la main}
 // norm() remet d'aplomb tout ce qui vient d'ailleurs (ancienne version de la page, fichier de sauvegarde)
 // raretés mal écrites des anciens relevés : renommées, l'ancien nom reste dans la clé de prix
 const OLDR=new Map([['Starfoil','Starfoil Rare'],['PLatinum Secret Rare','Platinum Secret Rare'],['Extra Secret','Extra Secret Rare'],['Cr',"Collector's Rare"]]);
 const norm=x=>OLDR.has(x.r)?norm({...x,r:OLDR.get(x.r),p:x.p||x.s+'|'+x.r}):({k:/^[\w-]{1,40}$/.test(x.k)?String(x.k):uid(),n:String(x.n||''),s:String(x.s||''),r:String(x.r||''),lo:+x.lo||0,hi:+x.hi||0,q:Math.max(1,x.q|0),id:+x.id||0,
-  e:Math.min(5,Math.max(1,x.e|0||5)),b:String(x.b||cur).slice(0,40),l:x.l in LANGS?x.l:'FR',...(x.p?{p:String(x.p)}:{}),...(x.ph?{ph:1}:{})});
+  e:Math.min(5,Math.max(1,x.e|0||5)),b:String(x.b||cur).slice(0,40),l:x.l in LANGS?x.l:'FR',...(x.p?{p:String(x.p)}:{}),...(x.ph?{ph:1}:{}),...(+x.mp>=.01&&+x.mp<1e6?{mp:Math.round(x.mp*100)/100}:{})});
+const val=it=>it.mp||it.lo; // valeur d'un exemplaire : mon prix, sinon le prix automatique
 let EXT=lsGet('ygo-ext')||''; // extension choisie à côté de la saisie du matricule (début du matricule, ex. LOB-FR)
 let SELM=false,VIS=[];const SEL=new Set; // sélection de plusieurs cartes dans la collection (clés des lignes)
-let list=[];try{list=JSON.parse(lsGet('ygo-live2')||'[]').filter(x=>x&&typeof x==='object').map(norm)}catch(e){lsSet('ygo-live2-secours',lsGet('ygo-live2'))} // illisible : on garde une copie avant de repartir de zéro
-// une ligne devenue identique à une autre (même carte, boîte, état, langue…) la rejoint ; la photo passe à l'autre si elle n'en a pas
-const mergeInto=it=>{const o=list.find(x=>x!==it&&same(x,it));if(o){o.q+=it.q;list.splice(list.indexOf(it),1);if(it.ph&&!o.ph){o.k=it.k;o.ph=1}}return o};
-const same=(a,b)=>(a.id===b.id||!a.id||!b.id)&&loc(a.s,a.l)===loc(b.s,b.l)&&a.r===b.r&&a.e===b.e&&a.b===b.b&&a.l===b.l; // même matricule imprimé, même si le code enregistré diffère ; dans un autre état ou une autre boîte = autre ligne
+const lines=a=>a.filter(x=>x&&typeof x==='object').map(norm);
+let list=[],saved=lsGet('ygo-live2');try{list=lines(JSON.parse(saved||'[]'))}catch(e){lsSet('ygo-live2-secours',lsGet('ygo-live2'))} // illisible : on garde une copie avant de repartir de zéro
+const drop=it=>{const i=list.indexOf(it);if(i>=0)list.splice(i,1)}; // déjà retirée : ne rien enlever d'autre
+// une ligne devenue identique à une autre (même carte, boîte, état, langue…) la rejoint ; la photo passe à l'autre si elle n'en a pas. Deux lignes avec chacune sa photo restent séparées
+const mergeInto=it=>{const o=list.includes(it)&&list.find(x=>x!==it&&same(x,it)&&!(x.ph&&it.ph));if(o){o.q+=it.q;drop(it);if(it.ph&&!o.ph){o.k=it.k;o.ph=1}}return o};
+const same=(a,b)=>(a.id===b.id||!a.id||!b.id)&&loc(a.s,a.l)===loc(b.s,b.l)&&a.r===b.r&&a.e===b.e&&a.b===b.b&&a.l===b.l&&(a.mp||0)===(b.mp||0); // même matricule imprimé, même si le code enregistré diffère ; dans un autre état, une autre boîte ou à un autre « mon prix » = autre ligne
 const sess={n:0,v:0};
-function save(){
-  try{localStorage.setItem('ygo-live2',JSON.stringify(list))}catch(e){say('Mémoire du téléphone pleine : sauvegarde ta collection dans un fichier.')}
+let full=false; // dernier enregistrement refusé par le téléphone : un bandeau reste affiché jusqu'au prochain qui réussit
+function store(){const s=JSON.stringify(list);try{localStorage.setItem('ygo-live2',s);saved=s;full=false}catch(e){full=true}$('full').hidden=!full||!list.length;return!full}
+function save(){store();ui()}
+// la page peut être ouverte deux fois (écran d'accueil et navigateur) : on reprend ce que l'autre a enregistré, au lieu de l'effacer au prochain ajout
+function sync(){const s=lsGet('ygo-live2'),was=saved;if(!s||s===was)return full&&store();
+  let l;try{l=lines(JSON.parse(s))}catch(e){return full&&store()}saved=s;
+  if(full){ // mes derniers changements n'ont pas pu être enregistrés et l'autre fenêtre a enregistré les siens : mes lignes ajoutées ou changées, puis ses lignes, sauf celles que j'ai supprimées
+    let b=[];try{b=lines(JSON.parse(was||'[]'))}catch(e){}
+    const old=new Map(b.map(x=>[x.k,x])),mine=list.filter(x=>!old.has(x.k)||sig(old.get(x.k))!==sig(x)),no=new Set(b.map(x=>x.k).filter(k=>!list.some(x=>x.k===k)));
+    // ligne changée des deux côtés : mes champs changés par-dessus les siens (y : sa ligne, retrouvée même si une photo a changé sa clé)
+    const mix=x=>{const o=old.get(x.k),y=o&&(l.find(y=>y.k===x.k)||l.find(y=>!old.has(y.k)&&(y.ph||o.ph)&&y.q===o.q&&same(y,o)));no.add(x.k);if(!y)return x;no.add(y.k);
+      const z={...y};for(const f of new Set([...Object.keys(o),...Object.keys(x)]))if(x[f]!==o[f]){if(x[f]===undefined)delete z[f];else z[f]=x[f]}return z};
+    list=[...mine.map(mix),...l.filter(x=>!no.has(x.k))];store()}
+  else list=l;
+  ui();const F=$('fiche');if(F.open)fiche(F.dataset.k,'',1)}
+addEventListener('storage',e=>{if(e.key==='ygo-live2')sync()});
+$('full').onclick=e=>{if(e.target.closest('button'))saveBtn()};
+$('neuf').onclick=e=>{if(e.target.closest('button'))$('load').click()};
+function ui(){
+  $('neuf').hidden=!APP||!!list.length;
   const nb=list.reduce((a,x)=>a+x.q,0);
   $('tabNb').textContent='Collection'+(nb?' ('+nb+')':'');
   $('sess').innerHTML=sess.n>0?`Cette session : <b>${sess.n} carte${sess.n>1?'s':''}</b> · ${eur(sess.v)}`:'<small>Les cartes scannées vont dans la boîte choisie en haut.</small>';
@@ -197,8 +242,10 @@ function save(){
 }
 // photos de mes cartes : trop lourdes pour la liste, rangées à part (base du navigateur)
 const idb=new Promise((ok,ko)=>{const r=indexedDB.open('ygo',1);r.onupgradeneeded=()=>r.result.createObjectStore('ph');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
-const phDo=(mode,f)=>idb.then(db=>new Promise((ok,ko)=>{const q=f(db.transaction('ph',mode).objectStore('ph'));q.onsuccess=()=>ok(q.result);q.onerror=()=>ko(q.error)})).catch(()=>null);
+const phDo=(mode,f)=>idb.then(db=>new Promise((ok,ko)=>{const t=db.transaction('ph',mode),q=f(t.objectStore('ph'));t.oncomplete=()=>ok(q.result);t.onabort=t.onerror=()=>ko(t.error||q.error)})).catch(()=>null); // « complete » : vraiment écrit (la mémoire pleine peut n'être signalée qu'à la fin)
 const getPh=k=>phDo('readonly',s=>s.get(k)),putPh=(k,b)=>phDo('readwrite',s=>s.put(b,k)),delPh=k=>phDo('readwrite',s=>s.delete(k));
+// une photo nouvelle ou restaurée prend toujours une nouvelle clé : les copies automatiques gardent la leur
+const newPh=async b=>{const k=uid();return await putPh(k,b)?k:''};
 async function shrink(file,max=900){
   const b=await createImageBitmap(file),k=Math.min(1,max/Math.max(b.width,b.height)),c=document.createElement('canvas');
   c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);
@@ -496,7 +543,7 @@ $('man').onsubmit=async ev=>{ev.preventDefault();
   let raw=$('manC').value.trim().slice(0,60);if(!raw)return;$('manC').blur();
   if(!IDX)return $('manM').textContent='Chargement en cours, réessaie dans un instant.';
   // sans tiret (LOBFR001) : on essaie chaque coupure possible, seuls les vrais sets répondent
-  $('manM').textContent='Recherche…';manBusy=true;
+  $('manM').textContent='Recherche…';manBusy=typed=true;
   try{
     raw=await fullCode(raw);const t=raw.toUpperCase().replace(/[^A-Z0-9-]/g,'');
     const hit=/\d/.test(t)?await findKey(t.includes('-')?t:[2,3,4,5,6].map(i=>t.slice(0,i)+'-'+t.slice(i)).join(' '),1):null,cs=hit?[]:await byWords(raw);
@@ -505,21 +552,30 @@ $('man').onsubmit=async ev=>{ev.preventDefault();
     if(hit)await found(hit[1],hit[2]);else if(cs.length===1)await openCard(cs[0][0]);else pick(cs.length>40?cs.length+' cartes : les 40 premières':cs.length+' cartes',cs.slice(0,40));
     if(EXT&&$('ask').open)$('ask').addEventListener('close',()=>$('manC').focus(),{once:true}); // une extension choisie : on enchaîne, prêt pour le numéro suivant
   }catch(e){$('manM').textContent='Connexion impossible, réessaie.'}finally{manBusy=false}};
-let toastT,lastAdd=null;
-function add(x,e,l){
-  const [n,s,r,lo,hi,id]=x,p=x[7];
-  let it=list.find(x=>same(x,{id,s,r,e,b:cur,l}));
-  if(it){it.q++;list.splice(list.indexOf(it),1);
+let toastT,last=null; // dernier ajout, pour « +1 » et « Annuler » ; n : exemplaires ajoutés par cette confirmation (le premier et les « +1 »)
+function add(x,e,l,b=cur,n=1){
+  const [nm,s,r,lo,hi,id]=x,p=x[7],m={id,s,r,e,b,l};
+  // une ligne à « mon prix » n'est pas rejointe : ce prix a été tapé pour ces exemplaires-là, le nouveau prend le prix automatique, et on le dit
+  let it=list.find(x=>same(x,m));const apart=!it&&list.some(x=>x.mp&&same({...x,mp:0},m));
+  if(it){it.q++;drop(it);
     if(it.s!==s){Object.assign(it,{s,lo,hi});if(p)it.p=p;else delete it.p}} // ancienne ligne rangée sous l'autre code du même matricule : elle prend le bon prix
-  else it={k:uid(),n,s,r,lo,hi,q:1,id,e,b:cur,l,...(p?{p}:{})};
-  list.unshift(it);lastAdd=it;sess.n++;sess.v+=lo; // la dernière scannée toujours en tête
-  // confirmation sur la vidéo, là où on regarde : image de la carte comprise, ce qui a été ajouté, et de quoi se raviser
-  $('toast').innerHTML=`${pic(id)}<span><b>✓ ${esc(n)}</b><small>${esc(loc(s,l))} · ${esc(r)} · état ${e}/5 · ${price(lo,hi,x[8]===1?1:0)}</small></span><button>Annuler</button>`;
-  $('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{$('toast').hidden=true},5000);
-  save();ensureSnap().then(snapUI); // première carte du jour : la copie du jour
+  else it={k:uid(),n:nm,s,r,lo,hi,q:1,id,e,b,l,...(p?{p}:{})};
+  list.unshift(it);last={it,x,e,l,b,n,apart};sess.n++;sess.v+=lo; // la dernière scannée toujours en tête
+  toast();save();ensureSnap().then(snapUI); // première carte du jour : la copie du jour
 }
-$('toast').onclick=e=>{const it=lastAdd;if(!e.target.closest('button')||!list.includes(it))return;
-  lastAdd=null;if(--it.q<1){list.splice(list.indexOf(it),1)}sess.n--;sess.v-=it.lo;lock=0;$('toast').hidden=true;save()};
+// confirmation sur la vidéo, là où on regarde (ou au-dessus du champ de saisie) : ce qui a été ajouté, combien il y en a, de quoi en ajouter un autre ou se raviser
+function toast(){
+  const {it,x,e,l,apart}=last,T=$('toast'),to=$(typed?'man':'camW');if(T.parentNode!==to)to.append(T);
+  T.hidden=false;$('toI').innerHTML=pic(x[5]);
+  $('toT').innerHTML=`<b>✓ ${esc(x[0])}</b><small>Quantité : ${it.q} · ${esc(loc(x[1],l))} · ${esc(x[2])} · état ${e}/5 · ${price(x[3],x[4],x[8]===1?1:0)}${apart?' · nouvelle ligne, au prix automatique':''}</small>`;
+  clearTimeout(toastT);toastT=setTimeout(()=>{T.hidden=true},8000);
+}
+$('toast').onmousedown=e=>e.preventDefault(); // le clavier reste ouvert si on tapait des numéros
+$('toP').onclick=()=>{if(!last)return;const {x,e,l,b,n}=last;add(x,e,l,b,n+1);autoFile()};
+// chaque appui retire UN exemplaire, le dernier ajouté ; la confirmation reste tant qu'il y a des « +1 » à défaire
+$('toX').onclick=()=>{const L=last,it=L&&list.find(x=>x.k===L.it.k);if(it){L.it=it;if(--it.q<1)drop(it);sess.n--;sess.v-=L.x[3];
+    if(--L.n>0&&it.q>0){toast();return save()}lock=0} // tout est défait : la carte peut être proposée à nouveau
+  last=null;$('toast').hidden=true;save()};
 
 // ---------- historique des prix : p/_dates.json + un fichier par série (voir history.py) ----------
 let DATES=null,REAL=0,PSETS=null,hLoad=0;const H=new Map; // REAL : première date où les vrais prix Cardmarket ont été enregistrés ; avant, estimation ; hLoad : chargements en cours
@@ -537,7 +593,7 @@ async function loadHistory(its=list){hLoad++;try{
   await Promise.all([...new Set(its.map(setOf))].filter(p=>PSETS.has(p)&&!H.has(p)).map(p=>getJ('p/'+p+'.json').then(d=>H.set(p,d),()=>{})));
   let ch=false; // les prix de la collection suivent le dernier relevé, pas celui du jour du scan
   for(const it of its){const h=hist(it),e=h&&h[3][h[3].length-1]/100;if(e&&(e!==it.lo||e!==it.hi)){it.lo=it.hi=e;ch=true}}
-  if(ch)try{localStorage.setItem('ygo-live2',JSON.stringify(list))}catch(e){}
+  if(ch)store();
 }finally{hLoad--}}
 // prix en euros d'une édition à chacune des n dates. h = [début $, [$…], début €, [€…]] en centimes.
 // À partir du premier vrai prix Cardmarket : ce prix. Avant : ce premier prix × l'évolution du prix américain
@@ -603,10 +659,11 @@ const byName=(a,b)=>a.n.localeCompare(b.n,'fr');
 const attN=it=>{const i=ATT.findIndex(a=>a[0]===attOf(it));return i<0?99:i};
 // extension d'une carte : début du matricule imprimé (LOB-FR001 -> LOB-FR)
 const extOf=it=>{const c=loc(it.s,it.l),x=cut(c);return x?x[0]:c},byCode=(a,b)=>a.localeCompare(b,'fr',{numeric:true});
-const SORT={m:(a,b)=>byCode(extOf(a),extOf(b))||byCode(loc(a.s,a.l),loc(b.s,b.l))||byName(a,b),t:(a,b)=>kindOf(a)-kindOf(b)||byName(a,b),a:(a,b)=>attN(a)-attN(b)||kindOf(a)-kindOf(b)||byName(a,b),r:(a,b)=>RANK.indexOf(b.r)-RANK.indexOf(a.r)||byName(a,b),p:(a,b)=>b.lo-a.lo||byName(a,b),h:(a,b)=>(CHG.get(b.k)||0)-(CHG.get(a.k)||0)||byName(a,b),n:byName};
+const SORT={m:(a,b)=>byCode(extOf(a),extOf(b))||byCode(loc(a.s,a.l),loc(b.s,b.l))||byName(a,b),t:(a,b)=>kindOf(a)-kindOf(b)||byName(a,b),a:(a,b)=>attN(a)-attN(b)||kindOf(a)-kindOf(b)||byName(a,b),r:(a,b)=>RANK.indexOf(b.r)-RANK.indexOf(a.r)||byName(a,b),p:(a,b)=>val(b)-val(a)||byName(a,b),h:(a,b)=>(CHG.get(b.k)||0)-(CHG.get(a.k)||0)||byName(a,b),n:byName};
 const PERS=[[26,'6 mois'],[52,'1 an'],[104,'2 ans'],[1e9,'Tout']];let PER=1e9,limit=200,DAY=''; // période en semaines
 $('per').innerHTML=PERS.map(([w,t])=>`<button data-w="${w}" aria-pressed="${w===PER}">${t}</button>`).join('');
 const t0=()=>Math.max(0,DATES.length-1-PER);
+const KO='<small>prix non actualisés (connexion ?)</small>'; // dit à côté du total : la note de la courbe est dans une section fermée
 function render(){
   if(tab!=='coll')return;
   const q=nk($('q').value),fb=$('fbox').value,ft=$('ftype').value,g=GRP.find(x=>x[0]===ft);
@@ -615,20 +672,25 @@ function render(){
   const ex=[...nx.keys()].sort(byCode),fx=$('fext'),fe=nx.has(fx.value)?fx.value:'',ops='<option value="">Toutes les extensions</option>'+ex.map(e=>`<option value="${esc(e)}">${esc(e)} (${nx.get(e)})</option>`).join('');
   if(fx.dataset.o!==ops){fx.innerHTML=ops;fx.dataset.o=ops}fx.value=fe; // reconstruit seulement si la liste a changé
   const fa=ATT.find(a=>a[0]===FA),vis=VIS=list.filter(it=>(!fb||it.b===fb)&&(!fe||extOf(it)===fe)&&okT(it)&&(!fa||attOf(it)===FA)&&(!q||nk(it.n+it.s+loc(it.s,it.l)).includes(q)));
-  let tot=0,nb=0,te=0,no=0;for(const it of vis){tot+=it.lo*it.q;nb+=it.q;if(!it.lo)no+=it.q;else if(isEst(it))te+=it.lo*it.q}
-  $('tEst').textContent=[te&&'dont '+eur(te)+' estimés (≈)',no&&no+' carte'+(no>1?'s':'')+' sans prix'].filter(Boolean).join(' · ');$('tEst').hidden=!te&&!no;
+  let tot=0,nb=0,te=0,no=0,me=0;for(const it of vis){tot+=val(it)*it.q;nb+=it.q;if(it.mp)me+=it.mp*it.q;else if(!it.lo)no+=it.q;else if(isEst(it))te+=it.lo*it.q}
+  $('tEst').textContent=[te&&'dont '+eur(te)+' estimés (≈)',me&&'dont '+eur(me)+' à mon prix',no&&no+' carte'+(no>1?'s':'')+' sans prix'].filter(Boolean).join(' · ');$('tEst').hidden=!te&&!no&&!me;
   $('tEur').textContent=eur(tot);$('tNb').textContent=nb+' carte'+(nb>1?'s':'')+(fb?' · '+fb:'')+(ft?' · '+$('ftype').selectedOptions[0].text:'')+(fa?' · '+fa[1]:'')+(fe?' · '+fe:'')+(q?' · recherche':'');
+  // section fermée ou non, on voit dans son titre ce qui trie ou cache des cartes
+  const st=$('sort').value&&$('sort').selectedOptions[0].text,act=[ft&&$('ftype').selectedOptions[0].text,fa&&fa[1],fe].filter(Boolean);
+  $('dFs').innerHTML='Trier et filtrer'+(act.length?' · <b>'+esc(act.join(', '))+'</b>':'')+(st?' · tri : '+esc(st):'');$('fClr').hidden=!act.length;
   $('ren').hidden=!fb;CHG.clear();$('tChg').textContent='';$('per').hidden=!vis.length||!DATES;
-  if(!vis.length){$('chart').innerHTML='';$('cNote').textContent=list.length?'Aucune carte ne correspond.':'Ta collection est vide : va dans Scanner et présente une carte à la caméra.'+(SN.length?' Des copies automatiques de ta collection existent : ouvre « Copies automatiques » plus bas pour revenir à l\'une d\'elles.':'')}
-  else if(!DATES)$('cNote').textContent=$('chart').dataset.err||'Chargement de l\'historique des prix…';
+  if(!vis.length){$('chart').innerHTML='';$('cNote').textContent='Aucune carte à afficher.'}
+  else if(!DATES){if($('chart').dataset.err&&!hLoad)$('tChg').innerHTML=KO;$('cNote').textContent=$('chart').dataset.err||'Chargement de l\'historique des prix…'}
   else{
-    const n=DATES.length,a=t0(),sum=new Array(n).fill(0);let flat=0,late=0,wait=0;
-    for(const it of vis){const s=serie(hist(it),n);if(s){CHG.set(it.k,s[a]?s[n-1]/s[a]-1:0);if(hist(it)[2]>REAL)late+=it.q}else if(noHist(it))wait+=it.q;else flat+=it.q;
+    const n=DATES.length,a=t0(),sum=new Array(n).fill(0);let flat=0,late=0,wait=0,own=0;
+    for(const it of vis){if(it.mp){own+=it.q;for(let t=0;t<n;t++)sum[t]+=it.mp*it.q;continue} // mon prix : pas d'historique, on n'en invente pas
+      const s=serie(hist(it),n);if(s){CHG.set(it.k,s[a]?s[n-1]/s[a]-1:0);if(hist(it)[2]>REAL)late+=it.q}else if(noHist(it))wait+=it.q;else flat+=it.q;
       for(let t=0;t<n;t++)sum[t]+=(s?s[t]:it.lo)*it.q}
-    chart($('chart'),DATES.slice(a),sum.slice(a),REAL-a);
-    $('tChg').innerHTML=pct(sum[a]?sum[n-1]/sum[a]-1:0)+' depuis le '+frd(DATES[a])+(REAL>a?' <small>(estimation)</small>':'');
+    if($('dC').open)chart($('chart'),DATES.slice(a),sum.slice(a),REAL-a);
+    $('tChg').innerHTML=pct(sum[a]?sum[n-1]/sum[a]-1:0)+' depuis le '+frd(DATES[a])+(REAL>a?' <small>(estimation)</small>':'')+(wait&&!hLoad?' · '+KO:'');
     $('cNote').textContent='Courbe des cartes affichées ci-dessous, telles que tu les possèdes aujourd\'hui. Trait plein : vrais prix Cardmarket, relevés depuis le '+frd(DATES[REAL])+(late?' (plus tard pour '+late+' carte'+(late>1?'s':'')+')':'')
       +'. Pointillé : estimation, d\'après l\'évolution des prix américains (TCGplayer, cartes anglaises).'+(flat?' '+flat+' carte'+(flat>1?'s':'')+' sans historique : comptée'+(flat>1?'s':'')+' au prix d\'aujourd\'hui.':'')
+      +(own?' '+own+' carte'+(own>1?'s':'')+' à « mon prix » : comptée'+(own>1?'s':'')+' à ce prix sur toute la courbe.':'')
       +(!wait?'':hLoad?' Chargement de l\'historique de '+wait+' carte'+(wait>1?'s':'')+'…':' '+wait+' carte'+(wait>1?'s':'')+' : historique pas chargé (connexion ?), nouvel essai à la prochaine ouverture de la Collection.');
   }
   fileLine();
@@ -636,13 +698,17 @@ function render(){
   // trié par type ou par attribut : un titre par groupe
   const so=$('sort').value,gk=so==='t'?kindOf:so==='a'?attN:so==='m'?extOf:null;let prev=-1;
   const head=it=>{if(!gk||gk(it)===prev)return'';prev=gk(it);const a=ATT[prev];return`<h3 class="grp">${so==='t'?esc(KN[prev]||'Type inconnu'):so==='m'?esc(prev):a?ico(a)+esc(a[1]):'Autres'}</h3>`};
-  $('list').innerHTML=rows.slice(0,limit).map(it=>head(it)+`<button class="row" data-k="${esc(it.k)}"${SELM?` aria-pressed="${SEL.has(it.k)}"`:''}><span>${pic(it.id,1)}</span><span>${esc(it.n)}${it.ph?' 📷':''}<small>${esc(loc(it.s,it.l))} · ${esc(it.r)} · état ${it.e}/5 · ${esc(it.b)} · ${it.l}</small></span><span>×${it.q}</span><span class="p">${price(it.lo*it.q,0,isEst(it)?1:0)}${CHG.has(it.k)?'<small>'+pct(CHG.get(it.k))+'</small>':''}</span></button>`).join('');
+  $('list').innerHTML=!vis.length?'<p class="note">'+(list.length?'Aucune carte ne correspond.':'Ta collection est vide : va dans Scanner et présente une carte à la caméra.'+(SN.length?' Des copies automatiques de ta collection existent : ouvre « Sauvegarde », puis « Copies automatiques », pour revenir à l\'une d\'elles.':''))+'</p>':rows.slice(0,limit).map(it=>head(it)+`<button class="row" data-k="${esc(it.k)}"${SELM?` aria-pressed="${SEL.has(it.k)}"`:''}><span>${pic(it.id,1)}</span><span>${esc(it.n)}${it.ph?' 📷':''}<small>${esc(loc(it.s,it.l))} · ${esc(it.r)} · état ${it.e}/5 · ${esc(it.b)} · ${it.l}</small></span><span>×${it.q}</span><span class="p">${it.mp?eur(it.mp*it.q)+'<small>mon prix</small>':price(it.lo*it.q,0,isEst(it)?1:0)}${CHG.has(it.k)?'<small>'+pct(CHG.get(it.k))+'</small>':''}</span></button>`).join('');
   $('more').hidden=rows.length<=limit;selUI();
   $('foot').textContent='Prix : tendance Cardmarket par édition, toutes langues et tous états confondus'+(DAY?', relevée le '+frd(DAY):'')+'. ≈ : prix estimé. Quand Cardmarket vend plusieurs versions d\'une carte dans une extension, chaque rareté reçoit sa propre version, choisie d\'après le prix américain (TCGplayer) de cette édition précise et l\'ordre des raretés dans l\'extension. Si le choix n\'est pas sûr, la fiche de la carte te le dit. Matricules et raretés par langue : Yugipedia (licence CC BY-SA 4.0). Icônes d\'attribut : Konami, d\'après Yugipedia. Ta collection est enregistrée sur cet appareil : une copie s\'y fait chaque jour, et un fichier de sauvegarde est téléchargé régulièrement. Garde ce fichier ailleurs que sur le téléphone.';
 }
 const again=()=>{limit=200;render()};
 $('q').oninput=$('fbox').onchange=$('sort').onchange=$('fext').onchange=again;
 $('ftype').onchange=()=>{FA='';for(const x of $('fat').children)x.setAttribute('aria-pressed','false');again()}; // type précis ou icône : l'un ou l'autre
+$('fClr').onclick=()=>{$('fext').value=$('ftype').value='';$('ftype').onchange();$('dFs').focus()};
+// sections ouvertes : retenues d'une visite à l'autre ; la courbe est dessinée à l'ouverture (fermée, elle n'a pas de largeur)
+const SEC=['dC','dF','dS'],ouv=(lsGet('ygo-sec')||'').split(',');
+for(const id of SEC){$(id).open=ouv.includes(id);$(id).ontoggle=()=>{lsSet('ygo-sec',SEC.filter(i=>$(i).open).join());if(id==='dC'&&$(id).open)render()}}
 $('more').onclick=()=>{limit+=200;render()};
 $('per').onclick=e=>{const b=e.target.closest('button');if(!b)return;PER=+b.dataset.w;for(const x of $('per').children)x.setAttribute('aria-pressed',x===b);render()};
 $('ren').onclick=()=>{const old=$('fbox').value,n=(prompt('Nouveau nom de « '+old+' » :',old)||'').trim().slice(0,40);if(!n||n===old)return;
@@ -651,18 +717,21 @@ $('list').onclick=e=>{const b=e.target.closest('.row');if(!b)return;
   if(!SELM&&e.target.closest('img'))return big(list.find(x=>x.k===b.dataset.k)); // la miniature : la carte en grand ; le reste de la ligne : sa fiche
   if(!SELM)return fiche(b.dataset.k);const k=b.dataset.k;SEL.has(k)?SEL.delete(k):SEL.add(k);b.setAttribute('aria-pressed',SEL.has(k));selUI()};
 // plusieurs cartes à la fois : on les touche, puis on choisit la boîte où les ranger
-function selUI(){let n=0;for(const it of list)if(SEL.has(it.k))n+=it.q;
+const selHid=()=>list.reduce((a,it)=>a+(SEL.has(it.k)&&!VIS.includes(it)?it.q:0),0); // cartes sélectionnées puis cachées par un filtre
+function selUI(){let n=0;for(const it of list)if(SEL.has(it.k))n+=it.q;const h=SELM?selHid():0;
   $('selA').hidden=!SELM;$('selB').hidden=SELM;
-  $('selN').textContent=n?n+' carte'+(n>1?'s':'')+' sélectionnée'+(n>1?'s':''):'Touche les cartes à ranger, ou « Tout ».';
+  $('selN').textContent=n?n+' carte'+(n>1?'s':'')+' sélectionnée'+(n>1?'s':'')+(h?', dont '+h+' cachée'+(h>1?'s':'')+' par le filtre ou la recherche':''):'Touche les cartes à ranger, ou « Tout ».';
   $('selTo').innerHTML='<option value="">Ranger dans…</option>'+boxOpts('');$('selTo').disabled=!n}
 const selEnd=()=>{SELM=false;SEL.clear();render()};
 $('selB').onclick=()=>{SELM=true;SEL.clear();render()};
 $('selX').onclick=selEnd;
 $('selAll').onclick=()=>{const all=VIS.every(it=>SEL.has(it.k));for(const it of VIS)all?SEL.delete(it.k):SEL.add(it.k);render()}; // toutes celles affichées (filtres compris), ou plus aucune
-$('selTo').onchange=()=>{let b=$('selTo').value;if(b==='+')b=newBox();if(!b)return selUI();
-  let n=0;for(const it of list.filter(it=>SEL.has(it.k))){n+=it.q;it.b=b;mergeInto(it)}
+$('selTo').onchange=()=>{let b=$('selTo').value;const h=selHid();
+  if(b&&h&&!confirm(h+' carte'+(h>1?'s':'')+' sélectionnée'+(h>1?'s ne sont':' n\'est')+' pas affichée'+(h>1?'s':'')+' en ce moment (filtre ou recherche). Les ranger aussi ?'))b='';
+  if(b==='+')b=newBox();if(!b)return selUI();
+  const mv=list.filter(it=>SEL.has(it.k)),n=mv.reduce((a,x)=>a+x.q,0);for(const it of mv){it.b=b;mergeInto(it)}
   save();fillBox();selEnd();
-  const B=$('selB');B.textContent='✓ '+n+' carte'+(n>1?'s':'')+' rangée'+(n>1?'s':'')+' dans « '+b+' »';setTimeout(()=>{B.textContent='Sélectionner plusieurs cartes'},4000)};
+  const B=$('selB');B.textContent='✓ '+n+' carte'+(n>1?'s':'')+' rangée'+(n>1?'s':'')+' dans « '+b+' »';setTimeout(()=>{B.textContent='Sélectionner'},4000)};
 
 // ---------- fiche d'une carte : tout se corrige ici ----------
 // Cardmarket : son pare-feu bloque les liens directs vers un produit et sa recherche ignore les matricules. On cherche donc le nom
@@ -679,7 +748,7 @@ async function big(it){if(!it)return;const D=$('big'),own=it.ph?await getPh(it.k
   // l'image pleine taille, à la demande et une seule à la fois (YGOPRODeck demande de ne pas afficher ses images en continu) ; la petite reste si elle n'arrive pas
   const img=D.querySelector('img');if(!u&&img){const h=new Image();h.onload=()=>{if(img.isConnected)img.src=h.src};h.src='https://images.ygoprodeck.com/images/cards/'+(+it.id)+'.jpg'}
   D.onclick=e=>{if(e.target===D||e.target.closest('button,img'))D.close()};D.onclose=()=>URL.revokeObjectURL(u);cmEn(D,it);D.showModal()}
-async function fiche(k){
+async function fiche(k,warn='',auto=0){ // warn : remarque à montrer une fois sous « Mon prix » ; auto : redessinée sans geste, donc pas pendant qu'un prix est tapé
   let it=list.find(x=>x.k===k);const F=$('fiche');if(!it)return F.close();F.dataset.k=k;
   const card=await loadCard(it.id).catch(()=>null),all=card?card[1]:[],ok=p=>(p[4]||7)&BIT(it.l),at=c=>loc(c,it.l);
   const edAt=s=>uniqP(all.filter(p=>ok(p)&&at(p[0])===at(s)),it.l,p=>row('',p,0)),eds=edAt(it.s); // les raretés qui existent pour ce matricule imprimé dans cette langue
@@ -693,28 +762,41 @@ async function fiche(k){
   const ed=all.find(p=>p[0]===it.s&&p[1]===it.r),ie=isEst(it),f=!it.lo?0:ed&&ed[6]===2?2:(ie===undefined?ed?ed[6]===1:!!card:ie)?1:0;
   const own=it.ph?await getPh(it.k):null,url=own?URL.createObjectURL(own):'',s=DATES&&serie(hist(it),DATES.length);
   const others=list.filter(x=>x!==it&&it.id&&x.id===it.id);
+  const tp=auto&&F.querySelector('[data-f=mp]');if(tp&&tp.value!==tp.defaultValue)return URL.revokeObjectURL(url);
   URL.revokeObjectURL(F.dataset.u||'');F.dataset.u=url; // l'adresse temporaire de la photo précédente ne sert plus
-  F.innerHTML=`<header><button class="zoom" data-a="big" aria-label="Voir la carte en grand">${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id)}</button><span><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))}${bad?' · à vérifier':''}</small><b>${price(it.lo,it.hi,f)}</b><small>${s?pct(s[t0()]?s[s.length-1]/s[t0()]-1:0)+' depuis le '+frd(DATES[t0()]):''}</small></span></header>
+  F.innerHTML=`<header><button class="zoom" data-a="big" aria-label="Voir la carte en grand">${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id)}</button><span><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))}${bad?' · à vérifier':''}</small><b>${it.mp?eur(it.mp)+' <small>mon prix</small>':price(it.lo,it.hi,f)}</b><small>${it.mp?'Prix automatique : '+price(it.lo,it.hi,f)+(s?' · ':''):''}${s?pct(s[t0()]?s[s.length-1]/s[t0()]-1:0)+' depuis le '+frd(DATES[t0()]):''}</small></span></header>
 <div id="fChart" class="chart"></div>
-${it.q>1?`<label class="lab">À modifier<select data-f="n">${Array.from({length:it.q},(_,i)=>`<option value="${i+1}">${i+1<it.q?i+1+' exemplaire'+(i?'s':'')+' sur '+it.q:'Les '+it.q+' exemplaires'}</option>`).join('')}</select></label><small style="display:block">Boîte, état, langue, extension et rareté ne changent que pour ce nombre d'exemplaires.</small>`:''}
+${it.q>1?`<label class="lab">À modifier<select data-f="n">${Array.from({length:it.q},(_,i)=>`<option value="${i+1}">${i+1<it.q?i+1+' exemplaire'+(i?'s':'')+' sur '+it.q:'Les '+it.q+' exemplaires'}</option>`).join('')}</select></label><small style="display:block">Boîte, état, langue, extension, rareté et « mon prix » ne changent que pour ce nombre d'exemplaires.</small>`:''}
 <label class="lab">Extension<select data-f="s">${codes.map(c=>`<option value="${esc(c)}"${c===it.s?' selected':''}>${esc(loc(c,it.l))}</option>`).join('')}</select></label>${bad?`<small style="display:block;color:var(--gold)">Je ne connais pas cette carte en ${LANGS[it.l].toLowerCase()} dans la série ${esc(it.s.split('-')[0])}. Vérifie la langue et l'extension ; si c'est bien écrit sur ta carte, laisse comme ça.</small>`:''}
 <label class="lab">Rareté<select data-f="r">${eds.map(p=>`<option${p[1]===it.r?' selected':''}>${esc(p[1])}</option>`).join('')}<optgroup label="Autres raretés">${RARS.filter(r=>!eds.some(p=>p[1]===r)).map(r=>`<option>${esc(r)}</option>`).join('')}${OTHER}</optgroup></select></label>
 <label class="lab">État<select data-f="e">${[5,4,3,2,1].map(n=>`<option value="${n}"${n===it.e?' selected':''}>${n} – ${ETAT[n]}</option>`).join('')}</select></label>
 <label class="lab">Boîte<select data-f="b">${boxOpts(it.b)}</select></label>
 <label class="lab">Langue<select data-f="l">${langOpts(it.l)}</select></label>${it.lo&&noteL(it.l)?'<small style="display:block">'+noteL(it.l)+'</small>':''}${f?'<small style="display:block">'+(f===1?EST:VER)+'</small>':''}
+<label class="lab">Mon prix (€)<input data-f="mp" type="search" inputmode="decimal" enterkeyhint="done" autocomplete="off" maxlength="12" placeholder="automatique" style="max-width:150px" aria-describedby="fMp" value="${it.mp?it.mp.toFixed(2).replace('.',','):''}"></label><small id="fMp" role="status" style="display:block">${warn||'Facultatif : le vrai prix d\'un seul exemplaire. Vide : prix automatique.'}</small>
 <div class="qty"><span>Quantité</span><button data-a="-" aria-label="Une de moins">−</button><b>${it.q}</b><button data-a="+" aria-label="Une de plus">+</button></div>
-${others.length?`<details${others.length<5?' open':''}><summary>Mes autres exemplaires de cette carte (${others.reduce((a,x)=>a+x.q,0)})</summary><div class="opts">${others.map(x=>`<button data-k="${esc(x.k)}"><span>${esc(x.b)} · ${esc(loc(x.s,x.l))} · ${esc(x.r)} · état ${x.e}/5</span><span>×${x.q}</span></button>`).join('')}</div></details>`:''}
+${others.length?`<details${others.length<5?' open':''}><summary>Mes autres exemplaires de cette carte (${others.reduce((a,x)=>a+x.q,0)})</summary><div class="opts">${others.map(x=>`<button data-k="${esc(x.k)}"><span>${esc(x.b)} · ${esc(loc(x.s,x.l))} · ${esc(x.r)} · état ${x.e}/5${x.mp?' · mon prix '+eur(x.mp):''}</span><span>×${x.q}</span></button>`).join('')}</div></details>`:''}
 <div class="links"><label class="btn">${it.ph?'Changer ma photo':'Ajouter ma photo'}<input class="vh" type="file" accept="image/*"></label>${it.ph?'<button data-a="ph">Retirer ma photo</button>':''}
 ${cmLink(it)}</div>${cmHint(it)}
 <button data-a="del" class="danger">Supprimer de ma collection</button><button data-a="x" class="go">Fermer</button>`;cmEn(F,it);
   // après une correction : si une autre ligne est devenue identique, on les réunit
-  const done=()=>{const o=mergeInto(it)||it;save();fiche(o.k);return o};
-  F.onchange=async e=>{const t=e.target,f=t.dataset.f;if(f==='n')return;
-    // seulement une partie des exemplaires : ils quittent la ligne et en forment une nouvelle (la photo reste avec les autres) ; done() la réunit à une ligne identique s'il y en a une
-    const n=f&&it.q>1?+F.querySelector('[data-f=n]').value:it.q;
-    if(n<it.q){it.q-=n;const c={...it,k:uid(),q:n};delete c.ph;list.splice(list.indexOf(it),0,c);it=c}
-    if(t.type==='file'){if(t.files[0]){await putPh(it.k,await shrink(t.files[0]));it.ph=1}}
-    else if(f==='r'){const r=t.value==='*'?askR():t.value;if(!r)return fiche(it.k);
+  const done=w=>{it=mergeInto(it)||it;save();fiche(it.k,w||esc(refus()));return it};
+  // la liste a pu être relue entre-temps (autre fenêtre) : on agit sur la ligne qui y est maintenant ; false si elle n'y est plus
+  const la=()=>{it=list.find(x=>x.k===it.k)||it;return list.includes(it)};
+  // seulement une partie des exemplaires : ils quittent la ligne et en forment une nouvelle (la photo reste avec les autres) ; la réunion avec une ligne identique, s'il y en a une, vient après
+  const part=()=>{const n=it.q>1?+F.querySelector('[data-f=n]').value:it.q;
+    if(n<it.q){it.q-=n;const c={...it,k:uid(),q:n};delete c.ph;list.splice(list.indexOf(it),0,c);it=c}};
+  // « mon prix » : enregistré tout de suite ; la fiche est redessinée juste après, pour que l'appui sur « Fermer » qui a validé le champ soit pris en compte
+  const champ=()=>F.querySelector('[data-f=mp]'),refus=()=>{const i=champ();return i&&eurIn(i.value)===null?'« '+i.value+' » n\'est pas un prix : écris par exemple 12,50. Ton prix n\'est pas enregistré.':''};
+  const mon=i=>{if(!i||i.value===i.defaultValue||!la())return;const p=eurIn(i.value);
+    i.setAttribute('aria-invalid',p===null);if(p===null)return $('fMp').textContent=refus();
+    if(p===(it.mp||0))return; // déjà fait
+    part();if(p)it.mp=p;else delete it.mp;it=mergeInto(it)||it;save();setTimeout(()=>{if(F.open&&F.dataset.k===k)fiche(it.k)},0)};
+  F.onclose=()=>{const m=mon(champ());if(m)alert(m)}; // fermée avec Retour, parfois sans quitter le champ : un prix refusé est dit
+  F.onchange=async e=>{const t=e.target,f=t.dataset.f;if(f==='n')return;if(f==='mp')return mon(t);
+    if(!la())return fiche(F.dataset.k);
+    if(f)part();
+    if(t.type==='file'){if(t.files[0]){const ph=await shrink(t.files[0]).then(newPh).catch(()=>'');if(!ph)return alert('Photo non enregistrée (mémoire pleine, ou image illisible). Rien n\'a changé.');if(!la())return fiche(F.dataset.k);it.k=ph;it.ph=1}}
+    else if(f==='r'){const r=t.value==='*'?askR():t.value;if(!r)return done(); // annulé : les exemplaires mis à part rejoignent leur ligne
       const b=eds.find(p=>p[1]===baseR(r)),m=all.filter(p=>(p[1]===r||p[1]===baseR(r))&&p[2]).sort((x,y)=>x[2]-y[2]),v=m.length?m[m.length>>1][2]:0; // sinon : prix médian de cette rareté dans les autres éditions
       put(eds.find(p=>p[1]===r)||(b?[it.s,r,b[2],b[3],b[4],b[5]||b[0]+'|'+b[1]]:[it.s,r,v,v]))}
     else if(f==='s'){const ps=edAt(t.value),p=ps.find(p=>p[1]===it.r)||ps[0]; // même rareté si elle existe dans cette extension
@@ -726,12 +808,16 @@ ${cmLink(it)}</div>${cmHint(it)}
         const to=all.filter(p=>ok(p)&&v(p)).sort((a,b)=>w(b)-w(a))[0];if(to)put(to)}} // sinon la fiche demande de vérifier
     // l'autre édition peut être d'une série pas encore chargée : on enregistre d'abord, son dernier prix et sa courbe arrivent ensuite
     const autre=f==='s'||f==='r'||f==='l',late=autre&&(!DATES||noHist(it));if(autre&&!late)await loadHistory([it]);
-    const o=done();if(late)loadHistory([o]).then(()=>{render();if(F.open&&F.dataset.k===o.k&&!noHist(o))fiche(o.k)},render)};
-  F.onclick=e=>{const {a,k:to}=(e.target.closest('button')||{dataset:{}}).dataset;if(to)return fiche(to).then(()=>{F.scrollTop=0});if(!a)return;
+    // « mon prix » est gardé : il a été tapé pour cette carte-là, corriger son extension ou sa rareté ne l'efface pas en silence
+    const w=it.mp&&autre?'Ton prix est gardé : vérifie qu\'il va avec cette version, ou vide la case.':'',o=done(w);if(late)loadHistory([o]).then(()=>{render();if(F.open&&F.dataset.k===o.k&&!noHist(o))fiche(o.k,w,1)},render)};
+  F.onclick=e=>{const {a,k:to}=(e.target.closest('button')||{dataset:{}}).dataset;
+    if((to||a)&&a!=='big'&&a!=='del'&&refus()){const i=champ();i.focus();return i.scrollIntoView({block:'center'})} // prix refusé : la fiche reste, avec son message, au lieu de se fermer dans le même appui
+    if(to)return fiche(to).then(()=>{F.scrollTop=0});if(!a)return;
     if(a==='big')return big(it);
     if(a==='x')return F.close();
-    if(a==='del'){if(!confirm('Supprimer « '+it.n+' » (×'+it.q+') de ta collection ?'))return;list.splice(list.indexOf(it),1);save();return F.close()}
-    if(a==='+')it.q++;else if(a==='-'){if(it.q>1)it.q--}else if(a==='ph')delete it.ph;
+    if(!la())return fiche(F.dataset.k);
+    if(a==='del'){if(!confirm('Supprimer « '+it.n+' » (×'+it.q+') de ta collection ?'))return;drop(it);save();return F.close()}
+    if(a==='+')it.q++;else if(a==='-'){if(it.q>1)it.q--}else if(a==='ph'){delete it.ph;it.k=uid()} // nouvelle clé : la photo reste aux copies automatiques qui l'ont, et c'est un changement pour la sauvegarde
     done()};
   if(!F.open)F.showModal();
   if(s)chart($('fChart'),DATES.slice(t0()),s.slice(t0()),(f===1?s.length:Math.max(REAL,hist(it)[2]))-t0(),1); // après l'ouverture : la courbe prend la largeur de la fenêtre ; pointillé jusqu'au premier vrai prix de CETTE édition
@@ -749,76 +835,97 @@ async function ensureSnap(){try{ // une copie par jour, les 10 dernières gardé
   const d=day(),c=clone(),ks=await snapKeys();
   if(!ks.includes('snap:'+d)&&!await putPh('snap:'+d,{d,box:cur,list:c}))return;
   snapDay=d;
-  for(const k of [...new Set([...ks,'snap:'+d])].filter(k=>/^snap:\d/.test(k)).sort().slice(0,-10))await delPh(k);
+  const j=[...new Set([...ks,'snap:'+d])].filter(k=>/^snap:\d/.test(k)).sort(),j0=j[j.length-10]; // j0 : la plus ancienne copie du jour gardée
+  for(const k of j.slice(0,-10))await delPh(k);
   // photos : effacées ici seulement, quand ni la collection ni aucune copie n'en parle plus
-  const all=await phDo('readonly',s=>s.getAllKeys()),keep=new Set;if(!all)return;
-  for(const k of all)if(String(k).startsWith('snap:')){const s=await getPh(k);if(!s||!Array.isArray(s.list))return;for(const x of s.list)if(x)keep.add(x.k)}
+  const all=await phDo('readonly',s=>s.getAllKeys()),keep=new Set;if(!all||full)return; // full : la liste enregistrée n'est pas celle-ci, elle a peut-être encore besoin d'une ancienne photo
+  for(const k of all)if(String(k).startsWith('snap:')){const s=await getPh(k);if(!s||!Array.isArray(s.list))return;
+    if(k.startsWith('snap:avant')&&'snap:'+s.d<j0){await delPh(k);continue} // une copie « avant » vit aussi longtemps que celles du jour
+    for(const x of s.list)if(x)keep.add(x.k)}
   for(const x of list)keep.add(x.k);
-  for(const k of all)if(!String(k).startsWith('snap:')&&!keep.has(k))delPh(k);
+  // une photo de moins de 2 jours reste : sa ligne n'est peut-être pas encore enregistrée, ici ou dans une autre fenêtre (une clé commence par son heure, voir uid)
+  for(const k of all)if(!String(k).startsWith('snap:')&&!keep.has(k)&&!(parseInt(String(k).slice(0,8),36)>Date.now()-2*864e5))delPh(k);
 }catch(e){}}
 async function snapUI(){try{
   SN=[];for(const k of (await snapKeys()).sort().reverse()){const s=await getPh(k);if(!s||!Array.isArray(s.list))continue; // « avant » se range après les dates : donc en tête
-    const dt=k==='snap:avant'?'Juste avant le dernier retour'+(s.d?' ('+frd(String(s.d))+')':''):new Date(...k.slice(5).split('-').map((x,i)=>x-(i===1))).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
+    const dt=k.startsWith('snap:avant')?'Collection remplacée'+(s.t?' le '+new Date(s.t).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'}):s.d?' le '+frd(String(s.d)):''):new Date(...k.slice(5).split('-').map((x,i)=>x-(i===1))).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
     SN.push({k,t:dt,n:s.list.reduce((a,x)=>a+Math.max(1,(x&&x.q)|0),0)})}
   $('snS').textContent='Copies automatiques ('+SN.length+')';
   $('snL').innerHTML=SN.length?SN.map(s=>`<div class="lab" style="margin-top:8px"><span>${esc(s.t)}<small style="display:block">${s.n} carte${s.n>1?'s':''}</small></span><button data-k="${esc(s.k)}">Revenir à cette copie</button></div>`).join('')
     :'<small>Aucune copie pour l\'instant : la première se fait au premier lancement du jour, une fois la collection non vide.</small>';
 }catch(e){}}
-// avant toute opération qui remplace la liste : on garde l'actuelle (rien à garder si elle est vide)
-const avant=async()=>!list.length||!!await putPh('snap:avant',{d:day(),box:cur,list:clone()});
+// avant toute opération qui remplace la liste : on garde l'actuelle (rien à garder si elle est vide). Une copie à chaque fois : un deuxième
+// mauvais fichier n'efface pas la vraie collection (« snap:avant » tout court : la copie unique des versions précédentes, toujours lue)
+const avant=async()=>!list.length||!!await putPh('snap:avant:'+uid(),{d:day(),t:Date.now(),box:cur,list:clone()});
+const GARDE='Ta collection actuelle restera dans « Copies automatiques ».';
 const sure=async()=>await avant()||confirm('La copie de sécurité n\'a pas pu être faite. Continuer quand même ?');
 $('snL').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
   const s=await getPh(b.dataset.k);if(!s||!Array.isArray(s.list))return alert('Cette copie est illisible.');
-  if(!confirm('Revenir à la copie « '+(SN.find(x=>x.k===b.dataset.k)||{}).t+' » ('+s.list.length+' lignes) ? La collection actuelle sera gardée dans « Juste avant le dernier retour ».')||!await sure())return;
-  list=s.list.filter(x=>x&&typeof x==='object').map(norm);const h=loadHistory();save();ensureSnap();snapUI().then(render);h.then(render,()=>{});
+  if(!confirm('Revenir à la copie « '+(SN.find(x=>x.k===b.dataset.k)||{}).t+' » ('+s.list.length+' lignes) ? '+GARDE)||!await sure())return;
+  if(!swap(lines(s.list),s.box))alert(NOPE);
 };
+// remplace toute la collection, et la boîte en cours : si l'enregistrement est refusé, l'actuelle reste
+const NOPE='Mémoire du téléphone pleine : rien n\'a été remplacé, ta collection actuelle est toujours là.';
+function swap(next,box){const was=list;list=next;if(!store()){list=was;store();ui();return false}last=null;$('toast').hidden=true; // « Annuler » ne vise plus rien : la liste vient d'être remplacée
+  if(typeof box==='string'&&box.trim()){cur=box.trim().slice(0,40);lsSet('ygo-box',cur)}
+  const h=loadHistory();ui();ensureSnap().then(snapUI).then(render);h.then(render,()=>{});return true}
 
 // sauvegarde dans un fichier : liste + photos, aussi envoyée par le menu « Partager » ; mémorisée dans ygo-file (date, nombre de cartes, empreinte de la liste)
-const dataUrl=b=>new Promise(r=>{const f=new FileReader;f.onload=()=>r(f.result);f.readAsDataURL(b)});
-const fp=()=>{let h=0;for(const c of list.map(x=>[x.k,x.q,x.s,x.r,x.e,x.b,x.l].join()).join('|'))h=Math.imul(h,31)+c.charCodeAt(0)|0;return h};
-const backup=async()=>{const photos={};for(const it of list)if(it.ph){const b=await getPh(it.k);if(b)photos[it.k]=await dataUrl(b)}
-  return JSON.stringify({v:1,box:cur,list,photos})};
-const mark=(n,f)=>{lsSet('ygo-file',JSON.stringify({t:Date.now(),n,f}));fileLine()};
-const lastFile=()=>{try{return JSON.parse(lsGet('ygo-file'))}catch(e){return null}};
-function fileLine(){const m=lastFile(),n=m&&m.n|0;
-  $('fLast').textContent=m&&m.t?'Dernière sauvegarde dans un fichier : '+new Date(m.t).toLocaleDateString('fr-FR')+', '+n+' carte'+(n>1?'s':'')+' (dossier Téléchargements du téléphone).':'Aucune sauvegarde dans un fichier pour l\'instant.'}
+const dataUrl=b=>new Promise(r=>{const f=new FileReader;f.onload=()=>r(f.result);f.onerror=()=>r('');f.readAsDataURL(b)});
+const sig=x=>[x.k,x.q,x.s,x.r,x.e,x.b,x.l,...(x.mp?[x.mp]:[])].join(); // ce que l'utilisateur peut changer sur une ligne (une photo change la clé k)
+const fp=()=>{let h=0;for(const c of list.map(sig).join('|'))h=Math.imul(h,31)+c.charCodeAt(0)|0;return h};
+let noPh=0; // photos que le dernier fichier préparé n'a pas pu reprendre
+const backup=async()=>{const L=clone(),box=cur,photos={};noPh=0;for(const it of L)if(it.ph){const b=await getPh(it.k),u=b&&await dataUrl(b);if(u)photos[it.k]=u;else noPh++}
+  return JSON.stringify({v:1,box,list:L,photos})}; // L : la collection au lancement, même si elle change pendant la lecture des photos
+// how : 'd' = téléchargé, 's' = envoyé par « Partager » (absent dans les anciens relevés) ; gardé aussi en mémoire vive, sinon mémoire pleine = un fichier à chaque appui
+let fileM=null;const mark=(n,f,how)=>{fileM={t:Date.now(),n,f,how,...(noPh?{x:noPh}:{})};lsSet('ygo-file',JSON.stringify(fileM));fileLine()};
+const lastFile=()=>{if(fileM)return fileM;try{return JSON.parse(lsGet('ygo-file'))}catch(e){return null}};
+// un fichier est à refaire si la collection a changé depuis le dernier ET (il a 7 jours ou plus, ou n'a jamais été fait et 10 cartes sont là, ou 30 cartes ajoutées depuis)
+const due=()=>{const m=lastFile(),n=qty();return!!list.length&&!(m&&m.f===fp())&&(m?Date.now()-m.t>=7*864e5||n-m.n>=30:n>=10)};
+function fileLine(){const m=lastFile(),n=m&&m.n|0,d=m&&m.t&&new Date(m.t).toLocaleDateString('fr-FR'),old=due();
+  $('dSs').textContent='Sauvegarde · '+(d?'fichier du '+d+(old?', pas à jour':''):'aucun fichier');
+  $('fLast').textContent=(d?'Dernier fichier : le '+d+', '+n+' carte'+(n>1?'s':'')+(m.how==='s'?', envoyé avec « Partager » : il est là où tu l\'as envoyé.':m.how==='d'?', téléchargé : cherche-le dans les Téléchargements du téléphone.':'.')
+      +(m.x?' '+m.x+' photo'+(m.x>1?'s':'')+' illisible'+(m.x>1?'s':'')+' : pas dans ce fichier.':''):'Aucune sauvegarde dans un fichier pour l\'instant.')
+    +(old?' Des changements ne sont pas encore dans un fichier : quand tu as un moment, touche « Sauvegarder dans un fichier ».':m&&m.f!==fp()?' Ta collection a changé depuis.':'')}
 async function saveFile(){
   const n=qty(),f=fp(),s=await backup();
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'application/json'}));
-  a.download='collection-yugioh-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);mark(n,f);
+  a.download='collection-yugioh-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);mark(n,f,'d');
 }
-$('save').onclick=saveFile;
+const saveBtn=()=>saveFile().catch(()=>alert('Le fichier n\'a pas pu être préparé. Réessaie.'));$('save').onclick=saveBtn;
 // fichier automatique, lancé par un geste (« Ajouter », onglets) : le téléphone refuse un téléchargement sans geste
-// seulement si la collection a changé depuis le dernier fichier ET (il a 7 jours ou plus, ou n'a jamais été fait et 10 cartes sont là, ou 30 cartes ajoutées depuis)
 let filing=0;
 async function autoFile(){if(filing)return;filing=1;try{
-  const m=lastFile(),n=qty();
-  if(list.length&&!(m&&m.f===fp())&&(m?Date.now()-m.t>=7*864e5||n-m.n>=30:n>=10))await saveFile();
+  if(due())await saveFile();
 }catch(e){}finally{filing=0}}
 $('share').onclick=async()=>{try{
   const n=qty(),f=fp();
-  await navigator.share({files:[new File([await backup()],'collection-yugioh-'+new Date().toISOString().slice(0,10)+'.txt',{type:'text/plain'})]});mark(n,f);
+  await navigator.share({files:[new File([await backup()],'collection-yugioh-'+new Date().toISOString().slice(0,10)+'.txt',{type:'text/plain'})]});mark(n,f,'s');
 }catch(e){if(!e||e.name!=='AbortError')alert('Envoi impossible : '+(e&&e.message||e))}};
-$('load').onchange=async e=>{
+$('load').onchange=async e=>{ // tout ou rien : la collection actuelle n'est remplacée qu'à la fin, quand tout le reste a réussi
   const f=e.target.files[0];e.target.value='';if(!f)return;
-  try{
-    const d=JSON.parse(await f.text());if(!Array.isArray(d.list))throw 0;
-    const src=d.list.filter(x=>x&&typeof x==='object'&&x.n),next=src.map(norm),pho=[];if(!next.length)throw 0;
-    for(let i=0;i<next.length;i++){const it=next[i],p=d.photos&&d.photos[src[i].k];delete it.ph; // une photo n'est reprise que si c'est bien une image incluse dans le fichier ; illisible -> la carte sans sa photo
-      if(typeof p==='string'&&p.startsWith('data:image/'))try{pho.push([it,await (await fetch(p)).blob()])}catch(_){}}
-    if(list.length&&!confirm('Remplacer la collection actuelle ('+list.length+' lignes) par celle du fichier ('+next.length+' lignes) ?'))return;
-    if(!await sure())return;
-    for(const [it,b] of pho)if(await putPh(it.k,b))it.ph=1;
-    list=next;
-    const h=loadHistory();save();ensureSnap().then(snapUI);h.then(render,()=>{});
-  }catch(err){alert('Ce fichier n\'est pas une sauvegarde de collection.')}
+  let d,src,next;
+  try{d=JSON.parse(await f.text());src=d.list.filter(x=>x&&typeof x==='object'&&x.n);next=src.map(norm);if(!next.length)throw 0}
+  catch(_){return alert('Ce fichier n\'est pas une sauvegarde de collection, ou il est abîmé. Rien n\'a changé.')}
+  const pho=[],keys=[],bad=d.list.length-src.length;let ko=0;
+  for(let i=0;i<next.length;i++){const it=next[i],p=d.photos&&d.photos[src[i].k];delete it.ph; // une photo n'est reprise que si c'est bien une image incluse dans le fichier ; illisible -> la carte sans sa photo
+    if(typeof p==='string'&&p.startsWith('data:image/'))try{pho.push([it,await (await fetch(p)).blob()]);continue}catch(_){}
+    if(src[i].ph)ko++}
+  const warn=(bad?' Attention : '+bad+' ligne'+(bad>1?'s':'')+' du fichier illisible'+(bad>1?'s':'')+', non reprise'+(bad>1?'s':'')+'.':'')+(ko?' '+ko+' photo'+(ko>1?'s manquent':' manque')+' dans le fichier.':'');
+  if((list.length||warn)&&!confirm((list.length?'Remplacer la collection actuelle ('+list.length+' lignes) par celle du fichier ('+next.length+' lignes) ? '+GARDE:'Restaurer les '+next.length+' lignes du fichier ?')+warn))return;
+  const undo=()=>{for(const k of keys)delPh(k)};
+  for(const [it,b] of pho){const k=await newPh(b);if(k){keys.push(k);it.k=k;it.ph=1;continue}
+    undo();if(!confirm('Les photos du fichier n\'ont pas pu être enregistrées (mémoire pleine ?). Restaurer la collection sans aucune photo ? « Annuler » : rien ne change.'))return;
+    for(const x of next)delete x.ph;break}
+  if(!await sure())return undo();
+  if(!swap(next,d.box)){undo();alert(NOPE)}
 };
 
 // ---------- onglets, caméra, démarrage ----------
 // deux façons de scanner : carte entière (illustration + matricule) ou matricule seul (lu deux fois de suite pour être sûr, une seule si la carte est dans le cadre et que son illustration confirme)
 let MODE=lsGet('ygo-mode')==='code'?'code':'all';
 const MSG='Place la carte dans le cadre blanc, avec son matricule dans le cadre jaune.';
-const DEJA='Carte déjà proposée. Pour un 2e exemplaire, retire-la un instant ou tape son matricule.';
+const DEJA='Carte déjà proposée. Un autre exemplaire ? Retire-la un instant, ou tape son matricule.';
 const msgNow=()=>MODE==='code'&&worker?'Mets le matricule de la carte dans le cadre jaune.'
   :MSG+(worker?'':' Lecture du matricule en chargement : en attendant, l\'illustration suffit.');
 const modeBtns=()=>{for(const b of $('mode').children)b.setAttribute('aria-pressed',b.dataset.m===MODE)};modeBtns();
@@ -838,8 +945,8 @@ async function camOn(){
 }
 // Le téléphone coupe la caméra quand on le verrouille ou qu'on change d'appli : on l'éteint nous-mêmes et on la rallume au retour
 const wake=(ms=300)=>{clearTimeout(wakeT);wakeT=setTimeout(()=>{if(!IDX||tab!=='scan'||document.hidden)return;camOn();if(!worker&&Date.now()-ocrT>45000){ocrKo=0;startOCR()}},ms)};
-document.addEventListener('visibilitychange',()=>document.hidden?camOff():wake());
-addEventListener('pageshow',e=>{if(e.persisted)wake()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return camOff();sync();wake()});
+addEventListener('pageshow',e=>{if(e.persisted){sync();wake()}});
 // mise au point : toucher l'image la fait sur ce point ; curseurs « Mise au point » et « Zoom » si le téléphone les propose
 // (Android/Chrome le plus souvent ; l'iPhone ne laisse pas la page régler la mise au point -> seulement le conseil de distance)
 let TR=null,CAP={};
@@ -856,7 +963,7 @@ function camCtl(s){
 $('ctl').oninput=e=>{const k=e.target.dataset.k;if(k)setC(k==='zoom'?{zoom:+e.target.value}:{focusMode:'manual',focusDistance:+e.target.value})};
 $('ctl').onclick=e=>{if(e.target.closest('[data-auto]'))setC({focusMode:'continuous'})};
 let ringT;
-$('cam').onclick=e=>{const fm=CAP.focusMode||[];if(e.target.closest('#toast'))return;$('manC').blur();if(!camLive()||v.paused){if(IDX)camOn();return}if(!TR||!fm.length)return;
+$('cam').onclick=e=>{const fm=CAP.focusMode||[];$('manC').blur();if(!camLive()||v.paused){if(IDX)camOn();return}if(!TR||!fm.length)return;
   const r=v.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
   setC({pointsOfInterest:[{x,y}],focusMode:fm.includes('single-shot')?'single-shot':'continuous'});
   const g=$('ring');g.style.left=100*x+'%';g.style.top=100*y+'%';g.hidden=false;clearTimeout(ringT);ringT=setTimeout(()=>{g.hidden=true},800)};
@@ -875,7 +982,7 @@ async function estFix(all){ // -> [prix changés, cartes dont le fichier n'a pas
 $('upd').onclick=async()=>{const b=$('upd');b.disabled=true;b.textContent='Mise à jour…';
   const [n,ko]=await estFix(true).catch(()=>[0,qty()]),s=ko>1?'s':'';render();
   b.textContent=ko?(n?n+' prix mis à jour, mais ':'')+ko+' carte'+s+' non mise'+s+' à jour (connexion ?), réessaie':n?'✓ '+n+' prix mis à jour':'✓ Prix estimés déjà à jour';
-  setTimeout(()=>{b.textContent='↻ Mettre à jour les prix estimés';b.disabled=false},ko?8000:4000)};
+  setTimeout(()=>{b.textContent='↻ Actualiser les prix';b.disabled=false},ko?8000:4000)};
 function show(t){
   tab=t;$('scan').hidden=t!=='scan';$('coll').hidden=t!=='coll';
   for(const b of $('tabs').children)b.dataset.t===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
