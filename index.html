@@ -603,6 +603,8 @@ async function loadHistory(its=list){hLoad++;try{
   // une série qui échoue (coupure réseau) n'est pas retenue : nouvel essai à la prochaine ouverture de la Collection
   await Promise.all([...new Set(its.map(setOf))].filter(p=>PSETS.has(p)&&!H.has(p)).map(p=>getJ('p/'+p+'.json').then(d=>H.set(p,d),()=>{})));
   let ch=false; // les prix de la collection suivent le dernier relevé, pas celui du jour du scan
+  // une rareté choisie à la main au prix de la rareté de base (Overframe…), et qui a maintenant son propre prix : elle le prend
+  for(const it of its)if(it.p&&baseR(it.r)!==it.r&&!it.p.endsWith('|'+it.r)){const h=H.get(it.s.split('-')[0].toUpperCase());if(h&&Object.prototype.hasOwnProperty.call(h,it.s+'|'+it.r)){delete it.p;ch=true}}
   for(const it of its){const h=hist(it),e=h&&h[3][h[3].length-1]/100;if(e&&(e!==it.lo||e!==it.hi)){it.lo=it.hi=e;ch=true}}
   if(ch)store();
 }finally{hLoad--}}
@@ -751,10 +753,14 @@ $('selTo').onchange=()=>{let b=$('selTo').value;const h=selHid();
 const cmUrl=(n,k)=>{const x=XP[k.split(/[-|]/)[0]];return 'https://www.cardmarket.com/fr/YuGiOh/Products/Search?searchString='+encodeURIComponent(n)+(x?'&idExpansion='+x:'')};
 const cmLink=it=>`<a class="btn cm" target="_blank" rel="noopener" href="${esc(cmUrl(it.n,keyOf(it)))}">Voir sur Cardmarket</a>`;
 // cartes manga : Cardmarket n'écrit pas « noir et blanc » ou « couleur », seulement V.1 à V.4
-const cmVer=r=>mgOf(r)?'V.'+(2*mgOf(r)-(baseR(r)==='Ultra Rare'))+' - '+baseR(r):r;
+// YAC1-JP001 à JP025 : l'ordre des versions chez Cardmarket, qui y nomme Starlight Rare la Prismatic Secret Rare japonaise (voir ajouts.py)
+const Y1=['Ultra Rare','Secret Rare','Ultra Rare (Overframe)','Prismatic Secret Rare','Grand Master Rare'],Y2=['Ultra Rare','Secret Rare','Prismatic Secret Rare'];
+const cmVer=(r,s='')=>{if(mgOf(r))return 'V.'+(2*mgOf(r)-(baseR(r)==='Ultra Rare'))+' - '+baseR(r);
+  const y=/^YAC1-JP0(\d\d)$/.exec(s),i=!y||y[1]>25?-1:(y[1]>10?Y2:Y1).indexOf(r);return i<0?r:'V.'+(i+1)+' - '+(r===Y2[2]?'Starlight Rare':baseR(r))};
+console.assert(cmVer(Y1[2],'YAC1-JP010')==='V.3 - Ultra Rare'&&cmVer(Y2[2],'YAC1-JP011')==='V.3 - Starlight Rare'&&cmVer('Secret Rare','YAC1-JP026')==='Secret Rare','cmVer YAC1');
 console.assert(cmVer('Ultra Rare (Manga noir et blanc)')==='V.1 - Ultra Rare'&&cmVer('Secret Rare (Manga couleur)')==='V.4 - Secret Rare'&&cmVer('Rare')==='Rare','cmVer');
-const cmHint=it=>`<small style="display:block">Sur Cardmarket, touche la version « ${esc(cmVer(it.r))} », puis règle la langue et l'état.</small>`;
-const cmEn=(root,it)=>names().then(L=>{const x=L.find(x=>x[0]===it.id),a=root.querySelector('.cm');if(x&&a)a.href=cmUrl((x[2]||x[1]).replace(/ \((Normal|original|card)\)$/,''),keyOf(it))}).catch(()=>{}); // en attendant : le nom affiché ; sans la précision que Yugipedia ajoute à certains noms
+const cmHint=it=>`<small style="display:block">Sur Cardmarket, touche la version « ${esc(cmVer(it.r,it.s))} », puis règle la langue et l'état.</small>`;
+const cmEn=(root,it)=>names().then(L=>{const x=L.find(x=>x[0]===it.id),a=root.querySelector('.cm');if(x&&a)a.href=cmUrl((x[2]||x[1]).replace(/ \((Normal|original|card)\)$| the Darkest Destructor$/,''),keyOf(it))}).catch(()=>{}); // en attendant : le nom affiché ; sans la précision que Yugipedia ajoute à certains noms, ni la fin que Cardmarket traduit autrement
 console.assert(cmUrl('Dark Magician','ZZZ-EN005').endsWith('=Dark%20Magician'),'cmUrl');
 // la carte en grand (sa miniature dans la liste, ou son image dans la fiche) : ma photo si j'en ai une, sinon l'image de la carte
 async function big(it){if(!it)return;const D=$('big'),own=it.ph?await getPh(it.k).catch(()=>null):null,u=own?URL.createObjectURL(own):'';
@@ -775,10 +781,11 @@ async function fiche(k,warn='',auto=0){ // warn : remarque à montrer une fois s
   // état du prix, comme dans la liste (isEst) ; « version incertaine » n'est écrit que dans la base ; une rareté que la base ne connaît pas pour ce code : estimé
   const ed=all.find(p=>p[0]===it.s&&p[1]===it.r),ie=isEst(it),f=!it.lo?0:ed&&ed[6]===2?2:(ie===undefined?ed?ed[6]===1:!!card:ie)?1:0;
   const own=it.ph?await getPh(it.k):null,url=own?URL.createObjectURL(own):'',s=DATES&&serie(hist(it),DATES.length);
+  const h=s&&hist(it),d0=s?Math.max(t0(),h[1].length?h[0]:h[2]):0; // carte plus récente que la courbe : « depuis » son premier prix connu
   const others=list.filter(x=>x!==it&&it.id&&x.id===it.id);
   const tp=auto&&F.querySelector('[data-f=mp]');if(tp&&tp.value!==tp.defaultValue)return URL.revokeObjectURL(url);
   URL.revokeObjectURL(F.dataset.u||'');F.dataset.u=url; // l'adresse temporaire de la photo précédente ne sert plus
-  F.innerHTML=`<header><button class="zoom" data-a="big" aria-label="Voir la carte en grand">${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id,0,it.r)}</button><span><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))}${bad?' · à vérifier':''}</small><b>${it.mp?eur(it.mp)+' <small>mon prix</small>':price(it.lo,it.hi,f)}</b><small>${it.mp?'Prix automatique : '+price(it.lo,it.hi,f)+(s?' · ':''):''}${s?pct(s[t0()]?s[s.length-1]/s[t0()]-1:0)+' depuis le '+frd(DATES[t0()]):''}</small></span></header>
+  F.innerHTML=`<header><button class="zoom" data-a="big" aria-label="Voir la carte en grand">${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id,0,it.r)}</button><span><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))}${bad?' · à vérifier':''}</small><b>${it.mp?eur(it.mp)+' <small>mon prix</small>':price(it.lo,it.hi,f)}</b><small>${it.mp?'Prix automatique : '+price(it.lo,it.hi,f)+(s?' · ':''):''}${s?pct(s[d0]?s[s.length-1]/s[d0]-1:0)+' depuis le '+frd(DATES[d0]):''}</small></span></header>
 <div id="fChart" class="chart"></div>
 ${it.q>1?`<label class="lab">À modifier<select data-f="n">${Array.from({length:it.q},(_,i)=>`<option value="${i+1}">${i+1<it.q?i+1+' exemplaire'+(i?'s':'')+' sur '+it.q:'Les '+it.q+' exemplaires'}</option>`).join('')}</select></label><small style="display:block">Boîte, état, langue, extension, rareté et « mon prix » ne changent que pour ce nombre d'exemplaires.</small>`:''}
 <label class="lab">Extension<select data-f="s">${codes.map(c=>`<option value="${esc(c)}"${c===it.s?' selected':''}>${esc(loc(c,it.l))}</option>`).join('')}</select></label>${bad?`<small style="display:block;color:var(--gold)">Je ne connais pas cette carte en ${LANGS[it.l].toLowerCase()} dans la série ${esc(it.s.split('-')[0])}. Vérifie la langue et l'extension ; si c'est bien écrit sur ta carte, laisse comme ça.</small>`:''}
@@ -834,7 +841,7 @@ ${cmLink(it)}</div>${cmHint(it)}
     if(a==='+')it.q++;else if(a==='-'){if(it.q>1)it.q--}else if(a==='ph'){delete it.ph;it.k=uid()} // nouvelle clé : la photo reste aux copies automatiques qui l'ont, et c'est un changement pour la sauvegarde
     done()};
   if(!F.open)F.showModal();
-  if(s)chart($('fChart'),DATES.slice(t0()),s.slice(t0()),(f===1?s.length:Math.max(REAL,hist(it)[2]))-t0(),1); // après l'ouverture : la courbe prend la largeur de la fenêtre ; pointillé jusqu'au premier vrai prix de CETTE édition
+  const c0=s&&Math.min(d0,s.length-2);if(s)chart($('fChart'),DATES.slice(c0),s.slice(c0),(f===1?s.length:Math.max(REAL,h[2]))-c0,1); // après l'ouverture : la courbe prend la largeur de la fenêtre ; pointillé jusqu'au premier vrai prix de CETTE édition
 }
 
 // ---------- copies automatiques et sauvegarde dans un fichier ----------

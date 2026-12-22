@@ -186,7 +186,7 @@ for c in ygo:
             priced += lo > 0
     cards.append([c["id"], c["name"], float(c["card_prices"][0]["cardmarket_price"] or 0), out, fr.get(c["id"], "")])
 
-# éditions absentes de YGOPRODeck, avec leur produit Cardmarket choisi à la main (cartes manga de YAC1… voir ajouts.py)
+# éditions absentes de YGOPRODeck, avec leur produit Cardmarket choisi à la main (YAC1 : JP001 à JP026 et cartes manga, voir ajouts.py)
 par_id, par_nom, ou = {c[0]: c for c in cards}, {c[1]: c for c in reversed(cards)}, {p["idProduct"]: p["idExpansion"] for p in prod}
 neuves = []  # cartes que YGOPRODeck ne connaît pas (t et a dans ajouts.json)
 for a in json.load(open(os.path.join(HERE, "ajouts.json"), encoding="utf-8")):
@@ -206,9 +206,8 @@ for a in json.load(open(os.path.join(HERE, "ajouts.json"), encoding="utf-8")):
         total, priced = total + 1, priced + (v > 0)
         if i in ou:
             ids[k] = i  # pour garder son dernier prix une semaine où Cardmarket n'en donne pas (combler)
-            xp.setdefault(a["s"].split("-")[0], ou[i])
-        if a.get("?"):
-            unsure.add(k)
+            xp[a["s"].split("-")[0]] = ou[i]
+        (unsure.add if r in a.get("?", ()) else unsure.discard)(k)  # l'avis d'ici, pas celui du choix automatique
 
 assert len(cards) > 10000 and priced > total * 0.8, f"données anormales : {len(cards)} cartes, {priced}/{total} éditions avec prix"
 # type de chaque carte (« Spell Card|Quick-Play »…), pour trier la collection : split.py en tire t.json

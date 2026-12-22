@@ -76,6 +76,8 @@ def fill(ps, cp):
             continue
         same = [q for q in priced if canon(q[1]) == canon(p[1])]
         num = [q for q in priced if ck(q[0]) and ck(q[0]) == ck(p[0])]
+        if p[1] == "Grand Master Rare" and not same:
+            continue  # des centaines ou des milliers d'euros : le prix d'une autre rareté serait trompeur, mieux vaut aucun prix
         v = same[len(same) // 2][2] if same else num[0][2] if num else priced[0][2] if priced else cp
         if v:
             p[2:] = [v, v, p[4], p[5] if len(p) > 5 else 0, 1]
@@ -86,6 +88,7 @@ assert fill([["A-FR1", "Rare", 0, 0, 2], ["A-EN1", "Super Rare", 9, 9, 1], ["B-E
              ["A-FR5", "Ultra Rare", 0, 0, 2], ["A-EN5", "Common", 1, 1, 1], ["E-JP6", "Secret Rare", 0, 0, 4, "X|Y"]], 0) == [
     ["A-FR1", "Rare", 5, 5, 2, 0, 1], ["A-EN1", "Super Rare", 9, 9, 1], ["B-EN2", "Rare", 2, 3, 1], ["C-EN3", "Rare", 5, 5, 1], ["D-EN4", "Rare", 7, 7, 1],
     ["A-FR5", "Ultra Rare", 1, 1, 2, 0, 1], ["A-EN5", "Common", 1, 1, 1], ["E-JP6", "Secret Rare", 1, 1, 4, "X|Y", 1]]
+assert fill([["B-1", "Grand Master Rare", 0, 0, 4], ["B-1", "Ultra Rare", 1, 1, 4]], 4)[0] == ["B-1", "Grand Master Rare", 0, 0, 4]
 assert fill([["B-1", "Rare", 0, 0, 7]], 4) == [["B-1", "Rare", 4, 4, 7, 0, 1]] and fill([["B-1", "Rare", 0, 0, 7]], 0) == [["B-1", "Rare", 0, 0, 7]]
 
 

@@ -1,9 +1,11 @@
-"""Éditions que ni YGOPRODeck ni Yugipedia ne décrivent assez, écrites à la main dans ajouts.json : les 30 cartes manga de YAC1 (Original
-Artwork Collection, japonais) et YAC1-JP026. Les cartes manga n'ont aucun numéro imprimé : JP071 à JP100 est la suite que leur donnent les
+"""Éditions que ni YGOPRODeck ni Yugipedia ne décrivent assez, écrites à la main dans ajouts.json : dans YAC1 (Original Artwork Collection,
+japonais), JP001 à JP026 et les 30 cartes manga. Chez Cardmarket, dans l'ordre des numéros de produit (V.1, V.2…), JP001 à JP010 sont : Ultra,
+Secret, Ultra Overframe, « Starlight » (la Prismatic Secret japonaise), Grand Master numérotée de 001 à 100 (souvent un prix demandé, pas une
+vente) ; JP011 à JP025 : Ultra, Secret, « Starlight ». Les cartes manga n'ont aucun numéro imprimé : JP071 à JP100 est la suite que leur donnent les
 boutiques japonaises. Seul leur dessin les fait reconnaître, et il existe en noir et blanc et en couleur : deux empreintes par carte.
 
-Une entrée d'ajouts.json : {id: carte, n: nom anglais, s: matricule, v: {rareté: n° de produit Cardmarket}, "?": 1 si l'ordre de ces produits
-n'est pas sûr, h: {n: empreinte noir et blanc, c: empreinte couleur}, t et a: type et attribut d'une carte inconnue de YGOPRODeck}
+Une entrée d'ajouts.json : {id: carte, n: nom anglais, s: matricule, v: {rareté: n° de produit Cardmarket}, "?": [raretés dont le
+prix est à vérifier], h: {n: empreinte noir et blanc, c: empreinte couleur}, t et a: type et attribut d'une carte inconnue de YGOPRODeck}
 
 python -I ajouts.py <dossier>   refait les empreintes (ajouts.json, h.bin) et les vignettes (i/<id>-n.webp, i/<id>-c.webp) d'après les images
                                 <Nom>-YAC1-JP-UR-MangaStyle-Monochrome.png et -Color.png de Yugipedia ; Nom : n sans espace ni signe
