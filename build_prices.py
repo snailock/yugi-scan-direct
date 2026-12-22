@@ -7,6 +7,8 @@ Refaire un relevé passé à partir de fichiers déjà téléchargés (ygo.json,
 import json, re, os, sys, glob, math, statistics, datetime, collections, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(HERE)  # python -I ne l'ajoute pas
+from versions import Choix, groupes, proches
 CACHE, DAY = sys.argv[1:3] if len(sys.argv) > 2 else ("", datetime.date.today().isoformat())
 
 
@@ -33,20 +35,46 @@ def price(p):  # médiane de la tendance et des moyennes sur 7 et 30 jours : une
 
 assert price({"trend": 0.02, "avg7": 5.85, "avg30": 13.23}) == 5.85 and price({"trend": 3, "avg": 2}) == 3 and price({"low": 1}) == 1
 
-# dernier prix TCGplayer (dollars) de chaque édition, tiré de l'historique p/ : il dit laquelle des versions Cardmarket est la bonne
-usd = {}
+# Quelle version Cardmarket pour quelle édition : voir versions.py. p/_cm.json garde d'une semaine à l'autre le n° de produit choisi pour chaque
+# édition, et l'extension choisie pour chaque set (« @nom du set »). Sans lui, une petite variation de prix ferait changer de version, et la courbe
+# sauter. L'effacer (ou l'abîmer) fait seulement tout choisir à nouveau.
+CM_IDS = os.path.join(HERE, "p", "_cm.json")
+
+
+def souvenir(f):
+    try:
+        d = json.load(open(f, encoding="utf-8"))
+        return {k: i for k, i in d.items() if type(i) is int}
+    except (OSError, ValueError, AttributeError) as e:  # absent, illisible, ou pas un dictionnaire
+        print("p/_cm.json inutilisable, toutes les versions sont choisies à nouveau :", e)
+        return {}
+
+
+old = souvenir(CM_IDS)
+# tirés de l'historique p/ : le dernier prix TCGplayer (dollars) de chaque édition, qui dit laquelle des versions Cardmarket est la bonne,
+# et son dernier prix en euros
+usd, dernier = {}, {}
 for f in glob.glob(os.path.join(HERE, "p", "[!_]*.json")):
     for k, v in json.load(open(f, encoding="utf-8")).items():
+        dernier[k] = v[3][-1] / 100
         s = [x for x in v[1] if x]
         if s:
-            usd[k] = s[-1] / 100
+            usd[k] = max(s[-1] - 25, 2) / 100  # sans les 25 centimes que clean() (history.py) ajoute pour calmer la courbe
 
+
+def combler(prix, old, dernier):
+    """Un produit retenu la semaine dernière et sans prix cette semaine garde son dernier prix : sinon l'édition prendrait le prix d'une autre
+    version, et la garderait une fois le vrai prix revenu. Un produit retiré par Cardmarket, lui, n'est plus dans prix : on choisit à nouveau."""
+    return {**prix, **{i: dernier[k] for k, i in old.items() if prix.get(i) == 0 and k in dernier}}
+
+
+assert combler({1: 0, 2: 5, 3: 0}, {"A": 1, "B": 2, "C": 3, "D": 4}, {"A": 9, "B": 9, "D": 9}) == {1: 9, 2: 5, 3: 0}
 # Cardmarket : extension -> {nom: [prix des versions]}
 exp = collections.defaultdict(lambda: collections.defaultdict(list))
+prix = combler({p["idProduct"]: price(guide.get(p["idProduct"], {})) for p in prod}, old, dernier)
 for p in prod:
-    v = price(guide.get(p["idProduct"], {}))
-    if v:
-        exp[p["idExpansion"]][nk(p["name"])].append(v)
+    if prix[p["idProduct"]]:
+        exp[p["idExpansion"]][nk(p["name"])].append(prix[p["idProduct"]])
 has = collections.defaultdict(set)
 for e, names in exp.items():
     for n in names:
@@ -57,15 +85,32 @@ sets = collections.defaultdict(set)
 for c in ygo:
     for s in c.get("card_sets", []):
         sets[s["set_name"]].add(nk(c["name"]))
+
+
+def extension(notes, avant=None):
+    """notes : {extension: ressemblance avec le set, de 0 à 1} ; avant : l'extension de la semaine dernière -> extension, ou None"""
+    # à égalité parfaite (une série et ses rééditions ont les mêmes cartes) : l'extension la plus ancienne chez Cardmarket,
+    # celle des tirages européens. Sans cette règle le choix changeait d'un lancement à l'autre, et les prix avec.
+    e = max(notes, key=lambda e: (notes[e], -e))
+    if notes.get(avant, 0) >= 0.5 and notes[avant] > notes[e] - 0.1:
+        e = avant  # une seule carte sans prix, ou une réédition toute neuve, ne doit pas faire changer tout le set
+    return e if notes[e] >= 0.5 else None
+
+
+assert extension({7: 1, 3: 1}) == 3 and extension({7: .99, 3: 1}, 7) == extension({7: 1, 3: 1}, 7) == 7  # à peu près à égalité : on ne change pas…
+assert extension({7: .6, 3: 1}, 7) == extension({3: 1}, 7) == 3 and extension({7: .4, 3: .45}, 7) is None  # … mais une bien meilleure l'emporte
 set2exp = {}
 for sn, names in sets.items():
     votes = collections.Counter(e for n in names for e in has.get(n, ()))
     if votes:
-        # à égalité parfaite (une série et ses rééditions ont les mêmes cartes) : l'extension la plus ancienne chez Cardmarket,
-        # celle des tirages européens. Sans cette règle le choix changeait d'un lancement à l'autre, et les prix avec.
-        e, j = max(((e, k / len(names | set(exp[e]))) for e, k in votes.items()), key=lambda x: (x[1], -x[0]))
-        if j >= 0.5:
+        e = extension({e: k / len(names | set(exp[e])) for e, k in votes.items()}, old.get("@" + sn))
+        if e:
             set2exp[sn] = e
+# Séries rattachées à une extension de 2023 qui a les mêmes cartes à quelques-unes près (Invasion of Chaos : 5344, la réédition du 25e anniversaire) :
+# l'extension d'origine, à la main. Pas de règle « toujours la plus ancienne » : elle casserait RA01, dont la bonne extension est la récente.
+for sn, e in {"Invasion of Chaos": 1028, "Dark Beginning 2": 1029, "Dark Revelation Volume 1": 1020}.items():
+    if sn in set2exp and e in exp:
+        set2exp[sn] = e
 
 # extension Cardmarket de chaque série (« LOB »…) : « Voir sur Cardmarket » y limite sa recherche, le pare-feu de Cardmarket bloquant
 # les liens directs vers un produit (split.py la met dans d/_index.json)
@@ -103,6 +148,21 @@ assert pick([1, 50, 900], [S("A-1", "Ultra Rare", 60)], S("A-1", "Ultra Rare", 6
 three = [S("B-1", "Ultra Rare"), S("B-1", "Grand Master Rare"), S("B-1", "New"), S("B-1", "Starlight Rare")]
 assert [pick([0.2, 40, 3000], three, s) for s in three] == [0.2, 3000, 0.2, 40]  # sans prix américain : dans l'ordre des raretés
 
+best, ids, unsure = {}, {"@" + sn: e for sn, e in set2exp.items()}, set()
+G = groupes(ygo, prod, prix, set2exp, usd, nk, ALIAS, JUNK)
+choix = Choix(G, rank)
+for g in G:
+    m, doute = choix(g, {case: old[k] for case, k in g["keys"] if k in old})
+    for case, k in g["keys"]:
+        v = best[g["id"], k] = prix[m[case]]
+        if g["n"] > 1 and v:
+            ids[k] = m[case]
+        if doute[case] and (g["n"] > 1 or len(g["R"]) > 1) or not v:  # sans prix pour la version choisie, pick() en prend une autre
+            unsure.add(k)
+bouge = [k for k, i in ids.items() if old.get(k, i) != i]
+print(f"{len(ids) - len(set2exp)} versions Cardmarket choisies, {sum(k[0] != '@' for k in bouge)} changées depuis la dernière fois ;",
+      f"{len(set2exp)} sets rattachés, changés :", [k[1:] for k in bouge if k[0] == "@"])
+
 rar, cards, priced, total = [], [], 0, 0
 for c in ygo:
     by_set = collections.defaultdict(list)
@@ -112,7 +172,12 @@ for c in ygo:
     for sn, ps in by_set.items():
         vs = sorted(exp[set2exp[sn]].get(nk(c["name"]), [])) if sn in set2exp else []
         for s in ps:
-            v = pick(vs, ps, s)  # un seul prix (bas = haut) : plus de fourchette de la version la moins chère à la plus chère
+            k = s["set_code"] + "|" + s["set_rarity"]
+            v = best.get((c["id"], k))  # un seul prix (bas = haut) : plus de fourchette de la version la moins chère à la plus chère
+            if not v:
+                v = pick(vs, ps, s)
+                if v and not proches(vs[0], vs[-1]):  # rareté inconnue (« New »…) : rien ne dit laquelle de ces versions c'est
+                    unsure.add(k)
             if s["set_rarity"] not in rar:
                 rar.append(s["set_rarity"])
             out.append([s["set_code"], rar.index(s["set_rarity"]), v, v])
@@ -126,6 +191,7 @@ assert len(cards) > 10000 and priced > total * 0.8, f"données anormales : {len(
 kinds = {c["id"]: c["type"] + ("|" + c.get("race", "") if c["type"] in ("Spell Card", "Trap Card") else "") for c in ygo}
 attrs = {c["id"]: c["attribute"] for c in ygo if c.get("attribute")}  # FIRE, WATER… (monstres seulement)
 assert len(xp) > 300, f"extensions Cardmarket anormales : {len(xp)} séries"
-json.dump({"d": DAY, "r": rar, "c": cards, "t": kinds, "a": attrs, "x": xp},
+json.dump({"d": DAY, "r": rar, "c": cards, "t": kinds, "a": attrs, "x": xp, "u": sorted(unsure)},  # u : éditions dont la version est incertaine
           open("prices.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
-print(f"{len(cards)} cartes, {priced}/{total} éditions avec prix -> prices.json")
+json.dump(ids, open(CM_IDS, "w", encoding="utf-8"), separators=(",", ":"))
+print(f"{len(cards)} cartes, {priced}/{total} éditions avec prix, {len(unsure)} incertaines -> prices.json")

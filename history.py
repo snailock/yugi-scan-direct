@@ -166,10 +166,9 @@ def build(cache):
     if os.path.exists(pdir + "/_dates.json"):
         idx = json.load(open(pdir + "/_dates.json", encoding="utf-8"))
         od, real_dates = idx["d"], idx["d"][idx["r"]:]
-        for f in glob.glob(pdir + "/*.json"):
-            if not f.endswith("_dates.json"):
-                for k, v in json.load(open(f, encoding="utf-8")).items():
-                    old[k] = {od[v[2] + i]: x for i, x in enumerate(v[3])}
+        for f in glob.glob(pdir + "/[!_]*.json"):
+            for k, v in json.load(open(f, encoding="utf-8")).items():
+                old[k] = {od[v[2] + i]: x for i, x in enumerate(v[3])}
     # dates : les archives américaines jusqu'au premier vrai relevé (à plus de 3 jours, pour rester à un point par semaine), puis les relevés
     cut = str(datetime.date.fromisoformat(real_dates[0]) - datetime.timedelta(3)) if real_dates else "9999"
     dates = sorted(d for d in days if d < cut) + real_dates
@@ -183,7 +182,9 @@ def build(cache):
                 count[sub] = count.get(sub, 0) + 1
         if count:
             best[pid] = max(count, key=lambda s: (count[s], s == "Unlimited"))
-    shutil.rmtree(pdir, ignore_errors=True); os.makedirs(pdir)
+    os.makedirs(pdir, exist_ok=True)
+    for f in glob.glob(pdir + "/[!_]*.json"):  # pas p/_cm.json : les versions Cardmarket choisies (build_prices.py)
+        os.remove(f)
     sets, with_usd = {}, 0
     for c in ours["c"]:
         for p in c[3]:
