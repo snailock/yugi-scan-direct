@@ -49,6 +49,9 @@ if __name__ == "__main__":
     out = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "h.bin")
     # sans les cartes Compétence (Speed Duel) : elles reprennent l'illustration d'une vraie carte et la feraient confondre
     art2card = {i["id"]: c["id"] for c in json.load(open(info, encoding="utf-8"))["data"] if c["type"] != "Skill Card" for i in c["card_images"]}
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))  # python -I ne l'ajoute pas
+    from ajouts import empreintes
+    manga = empreintes()  # cartes manga : leurs dessins ne sont pas chez YGOPRODeck
     n = 0
     with open(out, "wb") as f:  # par illustration : identifiant de la carte (uint32) + 8 mots de 32 bits
         for name in sorted(os.listdir(imgs)):
@@ -59,4 +62,5 @@ if __name__ == "__main__":
                     n += 1
                 except Exception as e:
                     print("ignorée", name, e)
+        f.write(manga)
     print(n, "empreintes ->", out)

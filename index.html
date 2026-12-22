@@ -51,7 +51,7 @@ dialog header b{font-size:18px;display:block}dialog header small{display:block}
 dialog header>span{min-width:0;flex:1}.inbox{display:block;margin-top:8px;font-size:14px;color:var(--soft)}.inbox select{display:block;width:100%;margin-top:4px}
 .opts{max-height:34dvh;overflow:auto}.opts button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;margin-bottom:8px}
 .opts button img{flex:none;width:34px;height:auto;border-radius:3px}.opts button span:first-of-type{flex:1}
-#ask[open]{display:flex;flex-direction:column}#ask>*{flex:none}#ask .opts{flex:0 1 auto;min-height:96px} /* petit écran : c'est la liste qui rétrécit, « Ignorer » reste visible */
+#ask #aP{flex:none}#ask[open]{display:flex;flex-direction:column}#ask>*{flex:none}#ask .opts{flex:0 1 auto;min-height:96px} /* petit écran : c'est la liste qui rétrécit, « Ignorer » reste visible */
 .lab{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:0}
 .chips{display:flex;gap:8px;margin-top:4px}.chips button{flex:1;text-align:center;padding:0}
 [aria-pressed=true],.go{background:var(--gold);color:#150d26;border-color:var(--gold)}
@@ -167,8 +167,8 @@ const hc=document.createElement('canvas'),hx=hc.getContext('2d',{willReadFrequen
 let IDX=null,XP={},HDB=null,worker=null,busy=false,tab='scan';
 let lastKey='',seen=0;      // dernier code lu, avec sa carte, et nombre de lectures consécutives
 let cand=null;              // carte reconnue par son illustration : {id, n: images consécutives, since}
-let lock=0,lockSeen=0;      // carte déjà traitée, tant qu'elle reste devant la caméra
-const setLock=id=>{lock=id;lockSeen=Date.now();typed=false};
+let lock=0,lockSeen=0,lockV=0; // carte déjà traitée, tant qu'elle reste devant la caméra ; lockV : sa version manga (0 : carte ordinaire)
+const setLock=(id,m=0)=>{lock=id;lockV=m;lockSeen=Date.now();typed=false};
 let typed=false;            // la carte proposée vient de la saisie à la main, pas du scanner : place de la confirmation
 let manBusy=false;          // recherche tapée à la main en cours
 const taken=()=>$('ask').open||tab!=='scan'||manBusy||document.activeElement===$('manC')&&!!$('manC').value; // le scanner n'ouvre rien : fenêtre déjà ouverte, autre onglet, matricule en train d'être tapé
@@ -183,6 +183,7 @@ console.assert(langOf('LOB-FR001')==='FR'&&langOf('LDK2-FRK12')==='FR'&&langOf('
 const R1={FR:'F',DE:'G',IT:'I',SP:'S',PT:'P'};
 // cartes japonaises / coréennes : reconnues par l'illustration, mais Cardmarket n'en vend presque pas -> prix de la version européenne
 const noteL=l=>(l=({JP:'japonaise',KR:'coréenne'})[l])?'Prix de la version européenne : Cardmarket ne vend presque pas de cartes '+l+'s.':'';
+const realJP=(s,p,f)=>/-JP/.test(s)&&!p&&f!==1; // édition japonaise qui a son propre prix Cardmarket (YAC1) ; p : clé de prix empruntée, f : 1 = estimé
 const loc=(s,l)=>l==='EN'||!(l in LANGS)?s:s.replace('-EN','-'+l).replace(/-E(?=\d)/,'-'+(R1[l]||'E'));
 console.assert(loc('LOB-EN001','FR')==='LOB-FR001'&&loc('LDK2-ENK12','FR')==='LDK2-FRK12'&&loc('DL1-E002','FR')==='DL1-F002'&&loc('AST-070','FR')==='AST-070'&&loc('LOB-EN001','EN')==='LOB-EN001'&&loc('DL1-E002','JP')==='DL1-E002','loc');
 // langues où une édition existe : 1 anglais, 2 français, 4 japonais, additionnés (7 = pas d'information). ponytail: les autres langues suivent les éditions anglaises
@@ -316,14 +317,15 @@ const WD=80;
 const DC=85,DCW=80,DL=90; // DCW : la même limite quand la recherche large a servi
 const ham=(p,q)=>{let d=0;for(let k=0;k<8;k++)d+=pc(HDB[p+1+k]^HASH[q+k]);return d};
 const distOf=id=>{let m=999;if(HN&&id)for(let p=0;p<HDB.length;p+=9)if(HDB[p]===id)for(let q=0;q<HN*8;q+=8)m=Math.min(m,ham(p,q));return m}; // 999 : carte sans empreinte, ou image pas analysée
+const MG=new Map; // empreintes de cartes manga : rang dans h.bin -> 1 noir et blanc, 2 couleur (les deux bits du haut de l'identifiant, voir ajouts.py)
 const DM=[]; // meilleure distance de chaque empreinte : la recherche large ne compare que ses fenêtres en plus
-function matchImg(a,z){ // fenêtres a à z -> [carte la plus proche, sa distance, distance de la meilleure AUTRE carte]
-  let b=999,bid=0,s=999;
+function matchImg(a,z){ // fenêtres a à z -> [carte la plus proche, sa distance, distance de la meilleure AUTRE carte, version manga reconnue]
+  let b=999,bid=0,s=999,bi=0;
   for(let p=0,i=0;p<HDB.length;p+=9,i++){let dmin=a?DM[i]:999;
     for(let q=a*8;q<z*8;q+=8){const d=ham(p,q);if(d<dmin)dmin=d}
     DM[i]=dmin;const id=HDB[p];
-    if(dmin<b){if(id!==bid)s=b;b=dmin;bid=id}else if(dmin<s&&id!==bid)s=dmin}
-  return[bid,b,s];
+    if(dmin<b){if(id!==bid)s=b;b=dmin;bid=id;bi=i}else if(dmin<s&&id!==bid)s=dmin}
+  return[bid,b,s,MG.get(bi)||0];
 }
 
 // ---------- lecture du code ----------
@@ -394,9 +396,9 @@ async function tick(){
     const W=src.videoWidth||src.width,H=src.videoHeight||src.height,g=cardRect(W,H);
     // 1) illustration : top = carte la plus ressemblante, img = la même si la ressemblance est nette
     // « Matricule seul » : pas de recherche dans toute la base, sauf tant que la lecture n'est pas prête ; l'image est seulement gardée pour comparer la carte du matricule
-    const art=!!HDB,all=art&&(MODE==='all'||!worker),pId=topId,pN=topN;let top=0,img=0,dist='',skip=false;HN=0;
-    const look=(a,z,lim)=>{const t0=performance.now();hashWin(a,z);const [id,d,d2]=matchImg(a,z),ms=Math.round(performance.now()-t0);
-      top=topId=id;topN=id===pId?pN+1:1;if(d<=lim&&d2-d>=(!a&&topN>3?TM2:TM))img=id;dist=' ('+d+'/'+d2+(a?', recherche large':'')+', '+ms+' ms)';return ms};
+    const art=!!HDB,all=art&&(MODE==='all'||!worker),pId=topId,pN=topN;let top=0,img=0,mg=0,dist='',skip=false;HN=0;
+    const look=(a,z,lim)=>{const t0=performance.now();hashWin(a,z);const [id,d,d2,m]=matchImg(a,z),ms=Math.round(performance.now()-t0);
+      top=topId=id;topN=id===pId?pN+1:1;if(d<=lim&&d2-d>=(!a&&topN>3?TM2:TM)){img=id;mg=m}dist=' ('+d+'/'+d2+(a?', recherche large':'')+', '+ms+' ms)';return ms};
     if(art)integral(src,g);
     if(all)look(0,NEAR,TD);
     // 2) code : bande sous l'illustration, côté droit (cadre jaune)
@@ -415,20 +417,23 @@ async function tick(){
     const card=img?await loadCard(img):null;
     $('read').textContent='Lu : '+(t.slice(0,30)||'—')+(hit?' → '+hit[1]:'')+' · image : '+(card?card[0]:'—')+dist;
     if(taken())return; // l'écran a pu changer pendant la lecture
+    // même carte dans une autre version manga, vue 4 fois de suite (une seule peut être une erreur) : c'est un autre exemplaire
+    if(lock&&img===lock&&mg!==lockV&&cand&&cand.id===img&&cand.m===mg&&cand.n>2)lock=0;
     if(lock&&(img===lock||ids.includes(lock)||distOf(lock)<=DL))lockSeen=now;else if(lock&&now-lockSeen>1200)lock=0;
     const m=$('msg').textContent;if(lock?m===msgNow():m===DEJA)say(lock?DEJA:msgNow()); // ne remplace que ces deux messages : une alerte reste affichée
     const hk=hit?hit[0]+'|'+[...new Set(ids)].sort():'';if(hit&&hk===lastKey)seen++;else{lastKey=hk;seen=hit?1:0}
-    if(img&&cand&&cand.id===img)cand.n++;else if(img||!skip)cand=img?{id:img,n:1,since:now}:null; // skip : la recherche large n'a pas tourné cette fois, on n'en conclut rien
+    if(img&&cand&&cand.id===img&&cand.m===mg)cand.n++;else if(img||!skip)cand=img?{id:img,m:mg,n:1,since:now}:null; // skip : la recherche large n'a pas tourné cette fois, on n'en conclut rien
     // a) le code lu et l'illustration désignent la même carte : validé tout de suite
-    if(who){if(who!==lock&&await found(hit[1],hit[2].filter(e=>e[5]===who),taken))setLock(who)}
+    if(who){if(who!==lock&&await found(hit[1],hit[2].filter(e=>e[5]===who),taken))setLock(who,mg)}
     // b) code seul : lu 4 fois de suite si l'illustration ne le confirme pas, 2 fois si on ne peut pas comparer (carte sans empreinte, ou « Matricule seul » : la carte n'est pas forcément dans le cadre)
     else if(hit&&!img){if(seen>=(dc===999||MODE==='code'?2:4)&&!ids.includes(lock)&&await found(hit[1],hit[2],taken))setLock(ids[0])}
     // c) illustration nette, vue deux fois de suite : la carte est connue ; le code, s'il se lit, ne sert qu'à pré-choisir l'extension
     else if(card&&cand.n>=2&&img!==lock){
-      const near=nearCode(t,card[1]),lg=langOf(t)||lgOf(card),eds=edsOf(card,img);
-      if(near){setLock(img);ask(card[0],eds,langOf(near[1])||ONLY[eds.find(x=>x[1]===near[0])[6]],near[0])}
-      else if(now-cand.since>(worker?2400:1500)){setLock(img); // code illisible (lumière, reflet), ou code d'une autre carte : on demande ; plus tôt si le lecteur n'est pas là, il n'y a rien à attendre
-        hit?ask('Code '+hit[1]+' ou image « '+card[0]+' » : quelle carte ?',[...hit[2],...eds],lg):ask(card[0],eds,lg)}
+      const near=nearCode(t,card[1]),lg=langOf(t)||lgOf(card),eds=edsOf(card,img),me=mg&&!hit&&eds.find(x=>mgOf(x[2])===mg);
+      if(me){setLock(img,mg);ask(card[0],eds,'JP',me[1],mg)} // carte manga : aucun numéro imprimé, donc rien à attendre
+      else if(near){setLock(img,mg);ask(card[0],eds,langOf(near[1])||ONLY[eds.find(x=>x[1]===near[0])[6]],near[0])}
+      else if(now-cand.since>(worker?2400:1500)){setLock(img,mg); // code illisible (lumière, reflet), ou code d'une autre carte : on demande ; plus tôt si le lecteur n'est pas là, il n'y a rien à attendre
+        hit?ask('Code '+hit[1]+' ou image « '+card[0]+' » : quelle carte ?',[...hit[2],...eds],lg,'',mg):ask(card[0],eds,lg)}
     }
   }catch(e){$('read').textContent='Erreur de lecture : '+e.message}
   finally{busy=false}
@@ -446,11 +451,15 @@ async function found(read,hits,stop){
   ask(x[0],card&&card[1].length?edsOf(card,id):hits,lg,x[1]);return true;
 }
 // image de la carte : petites copies rangées à côté de la page (i/<identifiant>.webp) ; absente -> on affiche sans
-const pic=(id,lazy)=>id?`<img src="i/${+id}.webp" alt="" width="120" height="175"${lazy?' loading="lazy"':''} onerror="this.hidden=true">`:'';
+// cartes manga (YAC1) : même carte, autre dessin, en noir et blanc (1) ou en couleur (2) ; la rareté le dit -> i/<identifiant>-n.webp ou -c.webp
+const mgOf=r=>/\(Manga noir/.test(r)?1:/\(Manga couleur/.test(r)?2:0,src=(id,r)=>'i/'+(+id)+['','-n','-c'][mgOf(r)]+'.webp';
+console.assert(src(5,'Ultra Rare (Manga noir et blanc)')==='i/5-n.webp'&&src(5,'Secret Rare (Manga couleur)')==='i/5-c.webp'&&src(5,'Secret Rare')==='i/5.webp','src');
+const pic=(id,lazy,r='')=>id?`<img src="${src(id,r)}" alt="" width="120" height="175"${lazy?' loading="lazy"':''} onerror="this.hidden=true">`:'';
 const langOpts=sel=>Object.entries(LANGS).map(([k,n])=>`<option value="${k}"${k===sel?' selected':''}>${n}</option>`).join('');
 // o : [[nom, code, rareté, prix bas, prix haut, id carte], …] ; lg : langue lue sur la carte ('' = pas lue) ; sel : code de l'extension lu sur la carte ('' = pas lu).
 // Une seule carte (reconnue par son illustration) : on choisit sa langue et son extension, puis toucher une rareté l'ajoute. Le prix est celui de l'extension + rareté.
-function ask(title,o,lg,sel=''){
+// mg : version manga reconnue par le dessin (1 ou 2) : proposée en premier
+function ask(title,o,lg,sel='',mg=0){
   const A=$('ask'),same1=o.every(x=>x[5]===o[0][5]);let e=lastE,ext='';
   // langue pas lue : celle de l'extension choisie à côté du champ de saisie, sinon celle de la dernière carte ajoutée, sinon le français (si la carte existe dans cette langue)
   const xl=langOf(EXT+'001'),L0=lg||[xl,lastL,'FR'].find(l=>l&&o.some(x=>(!sel||x[1]===sel)&&(x[6]||7)&BIT(l)))||lastL;
@@ -458,7 +467,7 @@ function ask(title,o,lg,sel=''){
   if(!sel&&same1&&EXT&&(!xl||xl===L0)){const x=o.filter(x=>(x[6]||7)&BIT(L0)&&(cut(loc(x[1],L0))||[])[0]===EXT);if(new Set(x.map(x=>loc(x[1],L0))).size===1){sel=x[0][1];ext=loc(sel,L0)}}
   o=[...o].sort((a,b)=>(same1&&(a[1]>b[1])-(a[1]<b[1]))||RANK.indexOf(a[2])-RANK.indexOf(b[2])); // par extension, puis de la moins rare à la plus rare
   if(!A.open)try{navigator.vibrate(80)}catch(_){}
-  A.innerHTML=`<header>${same1?pic(o[0][5]):''}<span><b>${esc(title)}</b><label class="inbox">Ranger dans<select id="aB">${boxOpts(cur)}</select></label></span></header>
+  A.innerHTML=`<header>${same1?`<span id="aP">${pic(o[0][5])}</span>`:''}<span><b>${esc(title)}</b><label class="inbox">Ranger dans<select id="aB">${boxOpts(cur)}</select></label></span></header>
 <div><div class="lab"><span>État</span><b id="aE"></b></div><div class="chips">${[5,4,3,2,1].map(n=>`<button data-e="${n}" aria-label="${n} sur 5, ${ETAT[n]}">${n}</button>`).join('')}</div></div>
 <label class="lab">Langue<select id="aL">${langOpts(L0)}</select></label><small id="aN" style="display:block"></small>
 <div id="aSL"><label class="lab">Extension<select id="aS"></select></label><small id="aT" style="display:block"></small></div>
@@ -473,12 +482,14 @@ ${same1?`<details id="aM"><summary>Rareté ou version absente (Overframe, Grand 
     else if(sel){const was=o.find(x=>x[1]===sel),to=was&&vl.find(x=>pkey(x)===pkey(was));sel=to?codes.find(c=>at(c)===at(to[1])):''} // même extension dans la nouvelle langue (LOB-001 en anglais, LDD-F001 en français)
     $('aSL').hidden=codes.length<2;
     $('aS').innerHTML=`<option value="">Toutes (${codes.length})</option>`+codes.map(c=>`<option value="${esc(c)}"${c===sel?' selected':''}>${esc(loc(c,l))}</option>`).join('');
-    $('aT').textContent=ext&&sel&&at(sel)===ext?EXT+' : l\'extension choisie pour taper tes numéros. Pas la bonne ? Change-la ici.':'Matricule imprimé sous l\'illustration, à droite.';
-    const vis=vl.filter(x=>!sel||at(x[1])===at(sel)),nt=!inL.length?'Aucune édition connue dans cette langue : voici toutes les autres.':vis.some(x=>x[3])?[noteL(l),vis.some(x=>x[8]===1&&x[3])&&EST,vis.some(x=>x[8]===2&&x[3])&&VER].filter(Boolean).join(' '):'Pas de prix connu pour cette version.';
+    $('aT').textContent=ext&&sel&&at(sel)===ext?EXT+' : l\'extension choisie pour taper tes numéros. Pas la bonne ? Change-la ici.':sel&&vl.some(x=>x[1]===sel&&mgOf(x[2]))?'Carte manga : aucun numéro n\'est imprimé dessus, celui-ci sert à la ranger.':'Matricule imprimé sous l\'illustration, à droite.';
+    const vis=vl.filter(x=>!sel||at(x[1])===at(sel));if(mg)vis.sort((a,b)=>(mgOf(b[2])===mg)-(mgOf(a[2])===mg));
+    if(same1){const h=pic(o[0][5],0,vis.every(x=>mgOf(x[2]))?vis[0][2]:'');if($('aP').innerHTML!==h)$('aP').innerHTML=h}
+    const nt=!inL.length?'Aucune édition connue dans cette langue : voici toutes les autres.':vis.some(x=>x[3])?[vis.some(x=>x[3]&&!mgOf(x[2])&&!realJP(x[1],x[7],x[8]))&&noteL(l),vis.some(x=>x[8]===1&&x[3])&&EST,vis.some(x=>x[8]===2&&x[3])&&VER].filter(Boolean).join(' '):'Pas de prix connu pour cette version.';
     $('aN').textContent=nt;$('aN').hidden=!nt;
-    const lab=x=>esc((same1?'':x[0]+' · ')+loc(x[1],l)+' · '+x[2]);
+    const lab=x=>esc((same1?'':x[0]+' · ')+(sel&&mgOf(x[2])?'':loc(x[1],l)+' · ')+x[2]);
     $('aO').innerHTML=vis.length===1?`<button class="go" data-o="${o.indexOf(vis[0])}">Ajouter · ${lab(vis[0])} · ${cost(vis[0])}</button>`
-      :vis.map(x=>`<button data-o="${o.indexOf(x)}">${same1?'':pic(x[5],1)}<span>${lab(x)}</span><span>${cost(x)}</span></button>`).join('')};
+      :vis.map(x=>`<button data-o="${o.indexOf(x)}">${same1&&!mgOf(x[2])?'':pic(x[5],1,x[2])}<span>${lab(x)}</span><span>${cost(x)}</span></button>`).join('')};
   draw();
   A.onchange=ev=>{const t=ev.target;if(t.id==='aB')return setBox(ev);if(t.id==='aS')sel=t.value;else if(t.id!=='aL')return;draw()};
   if(same1)$('aM').ontoggle=()=>{if(!$('aM').open)return;const c1=sel||(new Set(o.map(x=>x[1])).size===1?o[0][1]:'');if(!$('aC').value&&c1)$('aC').value=loc(c1,$('aL').value);$('aM').scrollIntoView({block:'end'})};
@@ -566,7 +577,7 @@ function add(x,e,l,b=cur,n=1){
 // confirmation sur la vidéo, là où on regarde (ou au-dessus du champ de saisie) : ce qui a été ajouté, combien il y en a, de quoi en ajouter un autre ou se raviser
 function toast(){
   const {it,x,e,l,apart}=last,T=$('toast'),to=$(typed?'man':'camW');if(T.parentNode!==to)to.append(T);
-  T.hidden=false;$('toI').innerHTML=pic(x[5]);
+  T.hidden=false;$('toI').innerHTML=pic(x[5],0,x[2]);
   $('toT').innerHTML=`<b>✓ ${esc(x[0])}</b><small>Quantité : ${it.q} · ${esc(loc(x[1],l))} · ${esc(x[2])} · état ${e}/5 · ${price(x[3],x[4],x[8]===1?1:0)}${apart?' · nouvelle ligne, au prix automatique':''}</small>`;
   clearTimeout(toastT);toastT=setTimeout(()=>{T.hidden=true},8000);
 }
@@ -633,8 +644,8 @@ function chart(el,dates,vals,real,small){
 
 // ---------- onglet Collection ----------
 // raretés de la moins rare à la plus rare, pour le tri ; inconnue -> à la fin
-const RANK=["Common","Short Print","Super Short Print","Normal Rare","Normal Parallel Rare","Duel Terminal Normal Parallel Rare","Duel Terminal Normal Rare Parallel Rare","Kaiba Corporation Common","Rare","Rare Parallel Rare","Duel Terminal Rare Parallel Rare","Kaiba Corporation Rare","Starfoil","Starfoil Rare","Shatterfoil Rare","Mosaic Rare","Super Rare","Super Parallel Rare","Duel Terminal Super Parallel Rare","Millennium Rare","Millennium Super Rare","Ultra Rare","Ultra Parallel Rare","Duel Terminal Ultra Parallel Rare","Kaiba Corporation Ultra Rare","Ultra Rare (Special Blue Version)","Ultra Rare (Special Purple Version)","Ultra Rare (Pharaoh's Rare)","Ultra Rare (Overframe)","Millennium Ultra Rare","Gold Rare","Premium Gold Rare","Millennium Gold Rare","Platinum Rare","Secret Rare","Gold Secret Rare","Secret Parallel Rare","Duel Terminal Secret Parallel Rare","Extra Secret Rare","Extra Secret Parallel Rare","Ultra Secret Rare","Secret Rare (Special Blue Version)","Secret Rare (Special Red Version)","Millennium Secret Rare","Prismatic Secret Rare","Prismatic Secret Rare (Overframe)","Platinum Secret Rare","PLatinum Secret Rare","20th Secret Rare","Ultimate Rare","Ultimate Rare (Overframe)","Holographic Rare","Holographic Parallel Rare","Ghost Rare","Ghost/Gold Rare","Collector's Rare","Quarter Century Secret Rare","Starlight Rare","Grand Master Rare","10000 Secret Rare"];
-const RARS=RANK.filter(r=>r!=='Starfoil'&&r!=='PLatinum Secret Rare'); // au choix à la main : sans les deux noms mal écrits des anciens relevés
+const RANK=["Common","Short Print","Super Short Print","Normal Rare","Normal Parallel Rare","Duel Terminal Normal Parallel Rare","Duel Terminal Normal Rare Parallel Rare","Kaiba Corporation Common","Rare","Rare Parallel Rare","Duel Terminal Rare Parallel Rare","Kaiba Corporation Rare","Starfoil","Starfoil Rare","Shatterfoil Rare","Mosaic Rare","Super Rare","Super Parallel Rare","Duel Terminal Super Parallel Rare","Millennium Rare","Millennium Super Rare","Ultra Rare","Ultra Parallel Rare","Duel Terminal Ultra Parallel Rare","Kaiba Corporation Ultra Rare","Ultra Rare (Special Blue Version)","Ultra Rare (Special Purple Version)","Ultra Rare (Pharaoh's Rare)","Ultra Rare (Overframe)","Ultra Rare (Manga noir et blanc)","Ultra Rare (Manga couleur)","Millennium Ultra Rare","Gold Rare","Premium Gold Rare","Millennium Gold Rare","Platinum Rare","Secret Rare","Gold Secret Rare","Secret Parallel Rare","Duel Terminal Secret Parallel Rare","Extra Secret Rare","Extra Secret Parallel Rare","Ultra Secret Rare","Secret Rare (Special Blue Version)","Secret Rare (Special Red Version)","Secret Rare (Manga noir et blanc)","Secret Rare (Manga couleur)","Millennium Secret Rare","Prismatic Secret Rare","Prismatic Secret Rare (Overframe)","Platinum Secret Rare","PLatinum Secret Rare","20th Secret Rare","Ultimate Rare","Ultimate Rare (Overframe)","Holographic Rare","Holographic Parallel Rare","Ghost Rare","Ghost/Gold Rare","Collector's Rare","Quarter Century Secret Rare","Starlight Rare","Grand Master Rare","10000 Secret Rare"];
+const RARS=RANK.filter(r=>r!=='Starfoil'&&r!=='PLatinum Secret Rare'&&!mgOf(r)); // au choix à la main : sans les deux noms mal écrits des anciens relevés, ni les versions manga (30 cartes seulement, qui les proposent déjà)
 // rareté absente des listes : tapée à la main (« ✎ Autre rareté… »)
 const OTHER='<option value="*">✎ Autre rareté…</option>',askR=()=>(prompt('Nom de la rareté (comme écrit sur Cardmarket, ex. Ultra Rare (Overframe)) :')||'').trim().replace(/\s+/g,' ').slice(0,40);
 // prix d'une rareté qui n'est pas dans la base : celui de la rareté de base, même matricule (une Ultra Rare (Overframe) est vendue comme Ultra Rare)
@@ -698,7 +709,7 @@ function render(){
   // trié par type ou par attribut : un titre par groupe
   const so=$('sort').value,gk=so==='t'?kindOf:so==='a'?attN:so==='m'?extOf:null;let prev=-1;
   const head=it=>{if(!gk||gk(it)===prev)return'';prev=gk(it);const a=ATT[prev];return`<h3 class="grp">${so==='t'?esc(KN[prev]||'Type inconnu'):so==='m'?esc(prev):a?ico(a)+esc(a[1]):'Autres'}</h3>`};
-  $('list').innerHTML=!vis.length?'<p class="note">'+(list.length?'Aucune carte ne correspond.':'Ta collection est vide : va dans Scanner et présente une carte à la caméra.'+(SN.length?' Des copies automatiques de ta collection existent : ouvre « Sauvegarde », puis « Copies automatiques », pour revenir à l\'une d\'elles.':''))+'</p>':rows.slice(0,limit).map(it=>head(it)+`<button class="row" data-k="${esc(it.k)}"${SELM?` aria-pressed="${SEL.has(it.k)}"`:''}><span>${pic(it.id,1)}</span><span>${esc(it.n)}${it.ph?' 📷':''}<small>${esc(loc(it.s,it.l))} · ${esc(it.r)} · état ${it.e}/5 · ${esc(it.b)} · ${it.l}</small></span><span>×${it.q}</span><span class="p">${it.mp?eur(it.mp*it.q)+'<small>mon prix</small>':price(it.lo*it.q,0,isEst(it)?1:0)}${CHG.has(it.k)?'<small>'+pct(CHG.get(it.k))+'</small>':''}</span></button>`).join('');
+  $('list').innerHTML=!vis.length?'<p class="note">'+(list.length?'Aucune carte ne correspond.':'Ta collection est vide : va dans Scanner et présente une carte à la caméra.'+(SN.length?' Des copies automatiques de ta collection existent : ouvre « Sauvegarde », puis « Copies automatiques », pour revenir à l\'une d\'elles.':''))+'</p>':rows.slice(0,limit).map(it=>head(it)+`<button class="row" data-k="${esc(it.k)}"${SELM?` aria-pressed="${SEL.has(it.k)}"`:''}><span>${pic(it.id,1,it.r)}</span><span>${esc(it.n)}${it.ph?' 📷':''}<small>${esc(loc(it.s,it.l))} · ${esc(it.r)} · état ${it.e}/5 · ${esc(it.b)} · ${it.l}</small></span><span>×${it.q}</span><span class="p">${it.mp?eur(it.mp*it.q)+'<small>mon prix</small>':price(it.lo*it.q,0,isEst(it)?1:0)}${CHG.has(it.k)?'<small>'+pct(CHG.get(it.k))+'</small>':''}</span></button>`).join('');
   $('more').hidden=rows.length<=limit;selUI();
   $('foot').textContent='Prix : tendance Cardmarket par édition, toutes langues et tous états confondus'+(DAY?', relevée le '+frd(DAY):'')+'. ≈ : prix estimé. Quand Cardmarket vend plusieurs versions d\'une carte dans une extension, chaque rareté reçoit sa propre version, choisie d\'après le prix américain (TCGplayer) de cette édition précise et l\'ordre des raretés dans l\'extension. Si le choix n\'est pas sûr, la fiche de la carte te le dit. Matricules et raretés par langue : Yugipedia (licence CC BY-SA 4.0). Icônes d\'attribut : Konami, d\'après Yugipedia. Ta collection est enregistrée sur cet appareil : une copie s\'y fait chaque jour, et un fichier de sauvegarde est téléchargé régulièrement. Garde ce fichier ailleurs que sur le téléphone.';
 }
@@ -739,14 +750,17 @@ $('selTo').onchange=()=>{let b=$('selTo').value;const h=selHid();
 // k = clé de prix (keyOf), pas le matricule : LDD-F001 y est rangée sous LOB, et SDP n'est pas la même série en français et en anglais.
 const cmUrl=(n,k)=>{const x=XP[k.split(/[-|]/)[0]];return 'https://www.cardmarket.com/fr/YuGiOh/Products/Search?searchString='+encodeURIComponent(n)+(x?'&idExpansion='+x:'')};
 const cmLink=it=>`<a class="btn cm" target="_blank" rel="noopener" href="${esc(cmUrl(it.n,keyOf(it)))}">Voir sur Cardmarket</a>`;
-const cmHint=it=>`<small style="display:block">Sur Cardmarket, touche la version « ${esc(it.r)} », puis règle la langue et l'état.</small>`;
-const cmEn=(root,it)=>names().then(L=>{const x=L.find(x=>x[0]===it.id),a=root.querySelector('.cm');if(x&&a)a.href=cmUrl(x[2]||x[1],keyOf(it))}).catch(()=>{}); // en attendant : le nom affiché
+// cartes manga : Cardmarket n'écrit pas « noir et blanc » ou « couleur », seulement V.1 à V.4
+const cmVer=r=>mgOf(r)?'V.'+(2*mgOf(r)-(baseR(r)==='Ultra Rare'))+' - '+baseR(r):r;
+console.assert(cmVer('Ultra Rare (Manga noir et blanc)')==='V.1 - Ultra Rare'&&cmVer('Secret Rare (Manga couleur)')==='V.4 - Secret Rare'&&cmVer('Rare')==='Rare','cmVer');
+const cmHint=it=>`<small style="display:block">Sur Cardmarket, touche la version « ${esc(cmVer(it.r))} », puis règle la langue et l'état.</small>`;
+const cmEn=(root,it)=>names().then(L=>{const x=L.find(x=>x[0]===it.id),a=root.querySelector('.cm');if(x&&a)a.href=cmUrl((x[2]||x[1]).replace(/ \((Normal|original|card)\)$/,''),keyOf(it))}).catch(()=>{}); // en attendant : le nom affiché ; sans la précision que Yugipedia ajoute à certains noms
 console.assert(cmUrl('Dark Magician','ZZZ-EN005').endsWith('=Dark%20Magician'),'cmUrl');
 // la carte en grand (sa miniature dans la liste, ou son image dans la fiche) : ma photo si j'en ai une, sinon l'image de la carte
 async function big(it){if(!it)return;const D=$('big'),own=it.ph?await getPh(it.k).catch(()=>null):null,u=own?URL.createObjectURL(own):'';
-  D.innerHTML=`${u?`<img src="${u}" alt="Ma photo de la carte">`:it.id?`<img src="i/${+it.id}.webp" alt="${esc(it.n)}">`:''}<p><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))} · ${esc(it.r)}</small></p>${cmLink(it)}${cmHint(it)}<button class="go">Fermer</button>`;
-  // l'image pleine taille, à la demande et une seule à la fois (YGOPRODeck demande de ne pas afficher ses images en continu) ; la petite reste si elle n'arrive pas
-  const img=D.querySelector('img');if(!u&&img){const h=new Image();h.onload=()=>{if(img.isConnected)img.src=h.src};h.src='https://images.ygoprodeck.com/images/cards/'+(+it.id)+'.jpg'}
+  D.innerHTML=`${u?`<img src="${u}" alt="Ma photo de la carte">`:it.id?`<img src="${src(it.id,it.r)}" alt="${esc(it.n)}">`:''}<p><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))} · ${esc(it.r)}</small></p>${cmLink(it)}${cmHint(it)}<button class="go">Fermer</button>`;
+  // l'image pleine taille, à la demande et une seule à la fois (YGOPRODeck demande de ne pas afficher ses images en continu) ; la petite reste si elle n'arrive pas, ou pour une carte manga, qu'YGOPRODeck n'a pas
+  const img=D.querySelector('img');if(!u&&img&&!mgOf(it.r)){const h=new Image();h.onload=()=>{if(img.isConnected)img.src=h.src};h.src='https://images.ygoprodeck.com/images/cards/'+(+it.id)+'.jpg'}
   D.onclick=e=>{if(e.target===D||e.target.closest('button,img'))D.close()};D.onclose=()=>URL.revokeObjectURL(u);cmEn(D,it);D.showModal()}
 async function fiche(k,warn='',auto=0){ // warn : remarque à montrer une fois sous « Mon prix » ; auto : redessinée sans geste, donc pas pendant qu'un prix est tapé
   let it=list.find(x=>x.k===k);const F=$('fiche');if(!it)return F.close();F.dataset.k=k;
@@ -764,14 +778,14 @@ async function fiche(k,warn='',auto=0){ // warn : remarque à montrer une fois s
   const others=list.filter(x=>x!==it&&it.id&&x.id===it.id);
   const tp=auto&&F.querySelector('[data-f=mp]');if(tp&&tp.value!==tp.defaultValue)return URL.revokeObjectURL(url);
   URL.revokeObjectURL(F.dataset.u||'');F.dataset.u=url; // l'adresse temporaire de la photo précédente ne sert plus
-  F.innerHTML=`<header><button class="zoom" data-a="big" aria-label="Voir la carte en grand">${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id)}</button><span><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))}${bad?' · à vérifier':''}</small><b>${it.mp?eur(it.mp)+' <small>mon prix</small>':price(it.lo,it.hi,f)}</b><small>${it.mp?'Prix automatique : '+price(it.lo,it.hi,f)+(s?' · ':''):''}${s?pct(s[t0()]?s[s.length-1]/s[t0()]-1:0)+' depuis le '+frd(DATES[t0()]):''}</small></span></header>
+  F.innerHTML=`<header><button class="zoom" data-a="big" aria-label="Voir la carte en grand">${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id,0,it.r)}</button><span><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))}${bad?' · à vérifier':''}</small><b>${it.mp?eur(it.mp)+' <small>mon prix</small>':price(it.lo,it.hi,f)}</b><small>${it.mp?'Prix automatique : '+price(it.lo,it.hi,f)+(s?' · ':''):''}${s?pct(s[t0()]?s[s.length-1]/s[t0()]-1:0)+' depuis le '+frd(DATES[t0()]):''}</small></span></header>
 <div id="fChart" class="chart"></div>
 ${it.q>1?`<label class="lab">À modifier<select data-f="n">${Array.from({length:it.q},(_,i)=>`<option value="${i+1}">${i+1<it.q?i+1+' exemplaire'+(i?'s':'')+' sur '+it.q:'Les '+it.q+' exemplaires'}</option>`).join('')}</select></label><small style="display:block">Boîte, état, langue, extension, rareté et « mon prix » ne changent que pour ce nombre d'exemplaires.</small>`:''}
 <label class="lab">Extension<select data-f="s">${codes.map(c=>`<option value="${esc(c)}"${c===it.s?' selected':''}>${esc(loc(c,it.l))}</option>`).join('')}</select></label>${bad?`<small style="display:block;color:var(--gold)">Je ne connais pas cette carte en ${LANGS[it.l].toLowerCase()} dans la série ${esc(it.s.split('-')[0])}. Vérifie la langue et l'extension ; si c'est bien écrit sur ta carte, laisse comme ça.</small>`:''}
 <label class="lab">Rareté<select data-f="r">${eds.map(p=>`<option${p[1]===it.r?' selected':''}>${esc(p[1])}</option>`).join('')}<optgroup label="Autres raretés">${RARS.filter(r=>!eds.some(p=>p[1]===r)).map(r=>`<option>${esc(r)}</option>`).join('')}${OTHER}</optgroup></select></label>
 <label class="lab">État<select data-f="e">${[5,4,3,2,1].map(n=>`<option value="${n}"${n===it.e?' selected':''}>${n} – ${ETAT[n]}</option>`).join('')}</select></label>
 <label class="lab">Boîte<select data-f="b">${boxOpts(it.b)}</select></label>
-<label class="lab">Langue<select data-f="l">${langOpts(it.l)}</select></label>${it.lo&&noteL(it.l)?'<small style="display:block">'+noteL(it.l)+'</small>':''}${f?'<small style="display:block">'+(f===1?EST:VER)+'</small>':''}
+<label class="lab">Langue<select data-f="l">${langOpts(it.l)}</select></label>${it.lo&&!realJP(it.s,it.p,f)&&noteL(it.l)?'<small style="display:block">'+noteL(it.l)+'</small>':''}${f?'<small style="display:block">'+(f===1?EST:VER)+'</small>':''}
 <label class="lab">Mon prix (€)<input data-f="mp" type="search" inputmode="decimal" enterkeyhint="done" autocomplete="off" maxlength="12" placeholder="automatique" style="max-width:150px" aria-describedby="fMp" value="${it.mp?it.mp.toFixed(2).replace('.',','):''}"></label><small id="fMp" role="status" style="display:block">${warn||'Facultatif : le vrai prix d\'un seul exemplaire. Vide : prix automatique.'}</small>
 <div class="qty"><span>Quantité</span><button data-a="-" aria-label="Une de moins">−</button><b>${it.q}</b><button data-a="+" aria-label="Une de plus">+</button></div>
 ${others.length?`<details${others.length<5?' open':''}><summary>Mes autres exemplaires de cette carte (${others.reduce((a,x)=>a+x.q,0)})</summary><div class="opts">${others.map(x=>`<button data-k="${esc(x.k)}"><span>${esc(x.b)} · ${esc(loc(x.s,x.l))} · ${esc(x.r)} · état ${x.e}/5${x.mp?' · mon prix '+eur(x.mp):''}</span><span>×${x.q}</span></button>`).join('')}</div></details>`:''}
@@ -799,7 +813,7 @@ ${cmLink(it)}</div>${cmHint(it)}
     else if(f==='r'){const r=t.value==='*'?askR():t.value;if(!r)return done(); // annulé : les exemplaires mis à part rejoignent leur ligne
       const b=eds.find(p=>p[1]===baseR(r)),m=all.filter(p=>(p[1]===r||p[1]===baseR(r))&&p[2]).sort((x,y)=>x[2]-y[2]),v=m.length?m[m.length>>1][2]:0; // sinon : prix médian de cette rareté dans les autres éditions
       put(eds.find(p=>p[1]===r)||(b?[it.s,r,b[2],b[3],b[4],b[5]||b[0]+'|'+b[1]]:[it.s,r,v,v]))}
-    else if(f==='s'){const ps=edAt(t.value),p=ps.find(p=>p[1]===it.r)||ps[0]; // même rareté si elle existe dans cette extension
+    else if(f==='s'){const ps=edAt(t.value),p=ps.find(p=>p[1]===it.r)||ps.find(p=>baseR(p[1])===baseR(it.r))||ps[0]; // même rareté si elle existe dans cette extension (Secret Rare -> Secret Rare (Manga…))
       if(p)put(p)}
     else if(f==='e')it.e=+t.value;
     else if(f==='b')it.b=t.value!=='+'?t.value:newBox()||it.b;
@@ -998,7 +1012,7 @@ async function init(){
   say('Chargement de la liste des sets…');
   const ix=await getJ('d/_index.json');IDX=new Set(ix.p);XP=ix.x||{};DAY=ix.d;
   // empreintes des illustrations (500 Ko) : chargées en arrière-plan, en attendant le scan marche avec le code seul
-  const loadH=()=>net('h.bin',30000).then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>{HDB=new Uint32Array(b)}).catch(()=>setTimeout(loadH,5000));loadH();
+  const loadH=()=>net('h.bin',30000).then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>{const h=new Uint32Array(b);for(let p=0;p<h.length;p+=9)if(h[p]>>>30){MG.set(p/9,h[p]>>>30);h[p]&=0x3fffffff}HDB=h}).catch(()=>setTimeout(loadH,5000));loadH();
   // lecture du matricule (Tesseract, ~7 Mo la première fois, puis gardé sur l'appareil) : en arrière-plan.
   // La caméra, l'illustration et le matricule tapé à la main marchent sans l'attendre.
   startOCR();

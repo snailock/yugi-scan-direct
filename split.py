@@ -1,7 +1,7 @@
 """Découpe ../prices.json en petits fichiers par préfixe de set (d/LOB.json, d/RA01.json…) pour le scan en direct :
 la page ne télécharge que les sets des cartes qu'elle voit. Relancer après build_prices.py :  python split.py
 """
-import json, re, os, shutil, collections
+import json, re, os, shutil, collections, zlib
 
 P = json.load(open(os.path.join(os.path.dirname(__file__), "..", "prices.json"), encoding="utf-8"))
 
@@ -38,7 +38,7 @@ def merge(base, rows):
             real = {x for g, c, _, rs in rows if g == "E" and c == code for x in rs}
             r = real.pop() if len(real) == 1 else "Rareté inconnue"
         if not any(p[0] == code and p[1] == r for p in out):
-            out.append([code, r, lo, hi, 1 if rows else 7, *([code + "|" + r0] if r != r0 else [])])
+            out.append([code, r, lo, hi, 4 if "-JP" in code else 1 if rows else 7, *([code + "|" + r0] if r != r0 else [])])
     base = out[:]
     codes = collections.defaultdict(list)  # série -> matricules anglais de cette carte
     for g, code, s, _ in rows:
@@ -46,7 +46,7 @@ def merge(base, rows):
             codes[s].append(code)
     known = {c for cs in codes.values() for c in cs}
     for p in base:
-        if p[0] not in known:  # réédition plus récente que langs.json : proposée dans toutes les langues
+        if p[0] not in known and "-JP" not in p[0]:  # réédition plus récente que langs.json : proposée dans toutes les langues
             p[4] = 7
     extra = {}
     for g, code, s, rs in rows:
@@ -104,6 +104,7 @@ assert merge(B, [["E", "LOB-001", "Legend", ["Ultra Rare"]], ["E", "SOD-EN001", 
     ["LOB-001", "Ultra Rare", 5, 9, 1], ["SOD-EN001", "Rare", 1, 1, 3, "SOD-EN001|New"], ["LDD-F001", "Ultra Rare", 5, 9, 2, "LOB-001|Ultra Rare"],
     ["SOD-FR001", "Ultimate Rare", 0, 0, 2], ["Starter Box", "Ultra Rare", 0, 0, 4]]
 
+assert merge([["Y-JP071", "Secret Rare", 3, 3]], [["J", "Y-JP070", "Y", ["Secret Rare"]]]) == [["Y-JP071", "Secret Rare", 3, 3, 4], ["Y-JP070", "Secret Rare", 0, 0, 4]]
 assert mark(fill(merge(B, [["E", "LOB-001", "Legend", ["Ultra Rare"]], ["E", "SOD-EN001", "Soul", ["Rare"]], ["F", "LDD-F001", "Legend", ["Ultra Rare"]],
                            ["F", "SOD-FR001", "Soul", ["Rare", "Ultimate Rare"]]]), 0), {"LOB-001|Ultra Rare", "SOD-EN001|New", "SOD-FR001|Ultimate Rare"}) == [
     ["LOB-001", "Ultra Rare", 5, 9, 1, 0, 2], ["SOD-EN001", "Rare", 1, 1, 3, "SOD-EN001|New", 2], ["LDD-F001", "Ultra Rare", 5, 9, 2, "LOB-001|Ultra Rare", 2],
@@ -115,16 +116,30 @@ byid, exact, used, NAMES, ALL = {c[0]: c for c in L["c"] if c[0]}, {c[1]: c for 
 twice = collections.Counter(nk(c[1]) for c in L["c"])
 near = {nk(c[1]): c for c in L["c"] if twice[nk(c[1])] == 1}  # « Rai-Mei » et « Raimei » sont deux cartes
 full = lambda c: [[g, code, L["s"][s], [ABR.get(L["r"][r], L["r"][r]) for r in rs]] for g, code, s, rs in c[4]]
+# cartes manga : Yugipedia ne donne que « Original Artwork Collection », sans numéro ni version ; ajouts.json a les quatre versions
+MANGA = {a["s"] for a in json.load(open(os.path.join(os.path.dirname(__file__), "ajouts.json"), encoding="utf-8")) if "h" in a}
+sans = lambda rows, printings: [x for x in rows if x[1] or x[2] != "Original Artwork Collection" or not any(p[0] in MANGA for p in printings)]
 for cid, name, cp, printings, fr in P["c"]:
     c = exact.get(name) or byid.get(cid) or near.get(nk(name)) or [0, "", "", "", []]  # le nom d'abord : les deux sources n'ont pas toujours le même mot de passe
     used.add(c[1])
-    ALL[cid] = (fr or c[2] or name, mark(fill(merge([[code, P["r"][r], lo, hi] for code, r, lo, hi in printings], full(c)), cp), UNSURE))
+    ALL[cid] = (fr or c[2] or name, mark(fill(merge([[code, P["r"][r], lo, hi] for code, r, lo, hi in printings], sans(full(c), printings)), cp), UNSURE))
     NAMES.append([cid, ALL[cid][0], name, c[3]])
 for c in L["c"]:  # cartes que la base des prix ne connaît pas : sans image ni prix, mais on peut les trouver par matricule ou par nom
     if c[0] and c[1] not in used and c[0] not in ALL:
         ALL[c[0]] = (c[2] or c[1], merge([], full(c)))
         NAMES.append([c[0], ALL[c[0]][0], c[1], c[3]])
         used.add(c[1])
+# cartes sans mot de passe (jetons, compétences…) : un identifiant tiré du nom, le même à chaque fois. Seulement avec leurs matricules qui
+# ne mènent encore à aucune carte : les deux sources n'écrivent pas toujours un nom pareil, et la carte serait proposée deux fois.
+# ponytail: le jour où YGOPRODeck connaît la carte, elle change d'identifiant ; une ligne déjà enregistrée garde son nom et son prix, pas ses choix d'édition
+deja = {ck(p[0]) for _, ps in ALL.values() for p in ps} - {None}
+for c in L["c"]:
+    rows = [r for r in full(c) if ck(r[1]) not in deja]
+    if not c[0] and c[1] not in used and any(ck(r[1]) for r in rows):
+        cid = 900000000 + zlib.crc32(c[1].encode("utf-8")) % 100000000
+        assert cid not in ALL, c[1]
+        ALL[cid] = (c[2] or c[1], merge([], rows))
+        NAMES.append([cid, ALL[cid][0], c[1], c[3]])
 
 sets = collections.defaultdict(lambda: collections.defaultdict(list))
 for cid, (name, ps) in ALL.items():

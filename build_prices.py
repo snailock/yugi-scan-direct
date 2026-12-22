@@ -186,10 +186,36 @@ for c in ygo:
             priced += lo > 0
     cards.append([c["id"], c["name"], float(c["card_prices"][0]["cardmarket_price"] or 0), out, fr.get(c["id"], "")])
 
+# éditions absentes de YGOPRODeck, avec leur produit Cardmarket choisi à la main (cartes manga de YAC1… voir ajouts.py)
+par_id, par_nom, ou = {c[0]: c for c in cards}, {c[1]: c for c in reversed(cards)}, {p["idProduct"]: p["idExpansion"] for p in prod}
+neuves = []  # cartes que YGOPRODeck ne connaît pas (t et a dans ajouts.json)
+for a in json.load(open(os.path.join(HERE, "ajouts.json"), encoding="utf-8")):
+    c = par_id.get(a["id"]) or par_nom.get(a["n"])
+    if not c:
+        c = [a["id"], a["n"], 0, [], ""]
+        cards.append(c)
+    if "t" in a:  # inconnue de YGOPRODeck : si elle y arrive un jour, elle garde l'identifiant déjà enregistré dans les collections
+        c[0] = a["id"]
+        neuves.append(a)
+    c[3][:] = [p for p in c[3] if p[0] != a["s"]]  # ajouts.json a le dernier mot sur ce matricule
+    for r, i in a["v"].items():
+        v, k = prix.get(i, 0), a["s"] + "|" + r
+        if r not in rar:
+            rar.append(r)
+        c[3].append([a["s"], rar.index(r), v, v])
+        total, priced = total + 1, priced + (v > 0)
+        if i in ou:
+            ids[k] = i  # pour garder son dernier prix une semaine où Cardmarket n'en donne pas (combler)
+            xp.setdefault(a["s"].split("-")[0], ou[i])
+        if a.get("?"):
+            unsure.add(k)
+
 assert len(cards) > 10000 and priced > total * 0.8, f"données anormales : {len(cards)} cartes, {priced}/{total} éditions avec prix"
 # type de chaque carte (« Spell Card|Quick-Play »…), pour trier la collection : split.py en tire t.json
 kinds = {c["id"]: c["type"] + ("|" + c.get("race", "") if c["type"] in ("Spell Card", "Trap Card") else "") for c in ygo}
 attrs = {c["id"]: c["attribute"] for c in ygo if c.get("attribute")}  # FIRE, WATER… (monstres seulement)
+for a in neuves:
+    kinds[a["id"]], attrs[a["id"]] = a["t"], a["a"]
 assert len(xp) > 300, f"extensions Cardmarket anormales : {len(xp)} séries"
 json.dump({"d": DAY, "r": rar, "c": cards, "t": kinds, "a": attrs, "x": xp, "u": sorted(unsure)},  # u : éditions dont la version est incertaine
           open("prices.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
