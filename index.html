@@ -142,10 +142,12 @@ const v=$('v'),cv=$('cv'),ctx=cv.getContext('2d',{willReadFrequently:true});
 const hc=document.createElement('canvas'),hx=hc.getContext('2d',{willReadFrequently:true});
 
 let IDX=null,XP={},HDB=null,worker=null,busy=false,tab='scan';
-let lastKey='',seen=0;      // dernier code lu et nombre de lectures consécutives
+let lastKey='',seen=0;      // dernier code lu, avec sa carte, et nombre de lectures consécutives
 let cand=null;              // carte reconnue par son illustration : {id, n: images consécutives, since}
 let lock=0,lockSeen=0;      // carte déjà traitée, tant qu'elle reste devant la caméra
 const setLock=id=>{lock=id;lockSeen=Date.now()};
+let manBusy=false;          // recherche tapée à la main en cours
+const taken=()=>$('ask').open||tab!=='scan'||manBusy||document.activeElement===$('manC')&&!!$('manC').value; // le scanner n'ouvre rien : fenêtre déjà ouverte, autre onglet, matricule en train d'être tapé
 
 // ---------- la collection : enregistrée sur l'appareil ----------
 const ETAT=['','Abîmée','Jouée, usée','Bon état','Très bon état','Comme neuve'];
@@ -163,12 +165,16 @@ console.assert(loc('LOB-EN001','FR')==='LOB-FR001'&&loc('LDK2-ENK12','FR')==='LD
 const BIT=l=>({FR:2,JP:4})[l]||1,ONLY={1:'EN',2:'FR',4:'JP'};
 // ligne de choix : [nom, code, rareté, prix bas, prix haut, id carte, langues, clé de prix si ce n'est pas « code|rareté »] ; p = ligne de c/
 const row=(n,p,id)=>[n,p[0],p[1],p[2],p[3],id,p[4]||7,p[5],p[6]],pkey=x=>x[7]||x[1]+'|'+x[2];
+// un même matricule imprimé peut être rangé sous deux codes (LC01-EN005 et LC01-FR005 sont tous deux imprimés LC01-FR005) :
+// une seule ligne par matricule imprimé dans la langue l + rareté, celle qui a un vrai prix, sinon une estimation. f : transforme l'élément en ligne de choix
+const uniqP=(o,l,f=x=>x)=>{const m=new Map;for(const y of o){const x=f(y),k=x[0]+'|'+loc(x[1],l)+'|'+x[2],v=x[3]?x[8]===1?1:2:0,w=m.get(k);if(!w||v>w[1])m.set(k,[y,v])}return[...m.values()].map(w=>w[0])};
+console.assert(String(uniqP([['n','A-FR001','R',9,9,1,2,,1],['n','A-EN001','R',5,5,1,7],['n','A-EN001','C',1,1,1,7]],'FR').map(x=>x[1]+x[3]))==='A-EN0015,A-EN0011','uniqP');
 const NOED=['Extension inconnue','Rareté inconnue',0,0,7]; // carte connue par son illustration mais sans aucune édition dans la base
 const edsOf=(card,id)=>(card[1].length?card[1]:[NOED]).map(p=>row(card[0],p,id));
 const lgOf=card=>card[1].length?ONLY[card[1].reduce((a,p)=>a|(p[4]||7),0)]||'':'JP'; // carte sortie dans une seule langue ; sans édition : souvent une carte sortie seulement au Japon
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 let cur=lsGet('ygo-box')||'Boîte 1';                                           // boîte où vont les cartes scannées
-let lastE=+lsGet('ygo-etat')||5,lastL=lsGet('ygo-lang2')||'FR'; // état et langue retenus pour les suivantes (langue : seulement si choisie à la main)
+let lastE=+lsGet('ygo-etat')||5,lastL=lsGet('ygo-lang2')||'FR'; // état et langue de la dernière carte ajoutée, repris pour la suivante (langue : seulement si le matricule n'est pas lu, voir ask)
 // une ligne : {k: identifiant, n: nom, s: code, r: rareté, lo/hi: prix, q: quantité, id: carte, e: état 1-5, b: boîte, l: langue, p: clé de prix si ce n'est pas « s|r », ph: 1 si photo}
 // norm() remet d'aplomb tout ce qui vient d'ailleurs (ancienne version de la page, fichier de sauvegarde)
 // raretés mal écrites des anciens relevés : renommées, l'ancien nom reste dans la clé de prix
@@ -180,7 +186,7 @@ let SELM=false,VIS=[];const SEL=new Set; // sélection de plusieurs cartes dans 
 let list=[];try{list=JSON.parse(lsGet('ygo-live2')||'[]').filter(x=>x&&typeof x==='object').map(norm)}catch(e){lsSet('ygo-live2-secours',lsGet('ygo-live2'))} // illisible : on garde une copie avant de repartir de zéro
 // une ligne devenue identique à une autre (même carte, boîte, état, langue…) la rejoint ; la photo passe à l'autre si elle n'en a pas
 const mergeInto=it=>{const o=list.find(x=>x!==it&&same(x,it));if(o){o.q+=it.q;list.splice(list.indexOf(it),1);if(it.ph&&!o.ph){o.k=it.k;o.ph=1}}return o};
-const same=(a,b)=>(a.id===b.id||!a.id||!b.id)&&a.s===b.s&&a.r===b.r&&a.e===b.e&&a.b===b.b&&a.l===b.l; // même carte dans un autre état ou une autre boîte = autre ligne
+const same=(a,b)=>(a.id===b.id||!a.id||!b.id)&&loc(a.s,a.l)===loc(b.s,b.l)&&a.r===b.r&&a.e===b.e&&a.b===b.b&&a.l===b.l; // même matricule imprimé, même si le code enregistré diffère ; dans un autre état ou une autre boîte = autre ligne
 const sess={n:0,v:0};
 function save(){
   try{localStorage.setItem('ygo-live2',JSON.stringify(list))}catch(e){say('Mémoire du téléphone pleine : sauvegarde ta collection dans un fichier.')}
@@ -245,18 +251,30 @@ function hashAt(cx,cy,cw,ch,out,o){
     for(let c=0;c<17;c++)mean[c]=G[(r+1)*18+c+1]-G[r*18+c+1]-G[(r+1)*18+c]+G[r*18+c];
     for(let c=0;c<16;c++,bit++)if(mean[c+1]>mean[c])out[o+(bit>>5)]|=1<<(bit&31)}
 }
-// la carte n'est jamais pile dans le cadre : on essaie 3 tailles × 25 décalages et on garde le meilleur
-const OFF=[-.05,-.025,0,.025,.05],JIT=[];for(const s of[.94,1,1.06])for(const ox of OFF)for(const oy of OFF)JIT.push([s,ox,oy]);
-const HASH=new Uint32Array(JIT.length*8);
+// la carte n'est jamais pile dans le cadre : on essaie 3 tailles × 25 décalages et on garde le meilleur (les NEAR premières fenêtres).
+// Si rien n'est reconnu, les suivantes cherchent plus loin du centre : 9 × 9 décalages, jusqu'à 10 %
+const OFF=[-.05,-.025,0,.025,.05],FAR=[-.1,-.075,...OFF,.075,.1],JIT=[],NEAR=75;
+for(const far of[false,true])for(const s of[.94,1,1.06])for(const ox of FAR)for(const oy of FAR)if(Math.max(Math.abs(ox),Math.abs(oy))>.05===far)JIT.push([s,ox,oy]);
+console.assert(JIT.length===243&&JIT.findIndex(j=>Math.abs(j[1])>.05||Math.abs(j[2])>.05)===NEAR,'JIT');
+const HASH=new Uint32Array(JIT.length*8);let HN=0; // HN : nombre de fenêtres calculées pour l'image en cours (0 = aucune)
+const hashWin=(a,z)=>{for(let j=a;j<z;j++){const [s,ox,oy]=JIT[j];hashAt(MX+(CW-CW*s)/2+ox*CW,MY+(CH-CH*s)/2+oy*CH,CW*s,CH*s,HASH,j*8)}HN=z};
 const pc=x=>{x-=x>>>1&0x55555555;x=(x&0x33333333)+(x>>>2&0x33333333);return Math.imul(x+(x>>>4)&0x0f0f0f0f,0x01010101)>>>24};
 // réglé avec des photos simulées sur toute la base : la bonne carte sort en tête 299 fois sur 300 ;
 // seule, l'image n'est crue que si elle a au plus TD bits différents (sur 256) et TM bits d'avance sur la carte suivante (95 %, aucune fausse)
 const TD=70,TM=14,TM2=8;let topId=0,topN=0; // TM2 : avance suffisante quand la même carte sort en tête 4 images de suite (1200 cartes avec fort reflet : 72 % reconnues au lieu de 58 %)
-function matchImg(){ // -> [carte la plus proche, sa distance, distance de la meilleure AUTRE carte]
+// recherche large, mesurée sur des photos simulées : carte décalée de 12 %, 98 % reconnues au lieu de 35 %. Toujours l'avance complète TM :
+// avec TM2, deux fois plus de fausses cartes quand il n'y a rien devant la caméra (30 sur 200 au lieu de 16)
+const WD=80;
+// carte nommée par le matricule : à DC bits ou moins, l'illustration confirme (une carte au hasard : moins de 2 images sur 1000) ; carte déjà traitée : toujours là à DL bits ou moins
+const DC=85,DCW=80,DL=90; // DCW : la même limite quand la recherche large a servi
+const ham=(p,q)=>{let d=0;for(let k=0;k<8;k++)d+=pc(HDB[p+1+k]^HASH[q+k]);return d};
+const distOf=id=>{let m=999;if(HN&&id)for(let p=0;p<HDB.length;p+=9)if(HDB[p]===id)for(let q=0;q<HN*8;q+=8)m=Math.min(m,ham(p,q));return m}; // 999 : carte sans empreinte, ou image pas analysée
+const DM=[]; // meilleure distance de chaque empreinte : la recherche large ne compare que ses fenêtres en plus
+function matchImg(a,z){ // fenêtres a à z -> [carte la plus proche, sa distance, distance de la meilleure AUTRE carte]
   let b=999,bid=0,s=999;
-  for(let p=0;p<HDB.length;p+=9){let dmin=999;
-    for(let q=0;q<HASH.length;q+=8){let d=0;for(let k=0;k<8;k++)d+=pc(HDB[p+1+k]^HASH[q+k]);if(d<dmin)dmin=d}
-    const id=HDB[p];
+  for(let p=0,i=0;p<HDB.length;p+=9,i++){let dmin=a?DM[i]:999;
+    for(let q=a*8;q<z*8;q+=8){const d=ham(p,q);if(d<dmin)dmin=d}
+    DM[i]=dmin;const id=HDB[p];
     if(dmin<b){if(id!==bid)s=b;b=dmin;bid=id}else if(dmin<s&&id!==bid)s=dmin}
   return[bid,b,s];
 }
@@ -265,32 +283,41 @@ function matchImg(){ // -> [carte la plus proche, sa distance, distance de la me
 // corrige les confusions classiques de lecture : chiffres lus comme lettres dans le numéro, et l'inverse dans la région
 const D={O:'0',Q:'0',D:'0',I:'1',L:'1',Z:'2',S:'5',G:'6',B:'8'},L={'0':'O','1':'I','5':'S','8':'B'};
 const fix=s=>s.slice(0,-3).replace(/[0158]/g,c=>L[c])+s.slice(-3).replace(/[OQDILZSGB]/g,c=>D[c]);
-// variantes du préfixe (RA01, LOB…) : tel que lu, un caractère confondu (O/0, I/1, S/5, B/8) ou un caractère lu en trop
-const SW={O:'0','0':'O',I:'1','1':'I',S:'5','5':'S',B:'8','8':'B'};
-const pre=p=>{const o=[p];for(let i=0;i<p.length;i++){if(SW[p[i]])o.push(p.slice(0,i)+SW[p[i]]+p.slice(i+1));if(p.length>2)o.push(p.slice(0,i)+p.slice(i+1))}return o};
+// signes qui se ressemblent (O/Q/D et 0, I/L et 1, Z/2, S/5, G/6, B/8) : ramenés au même pour comparer
+const k1=c=>D[c]||c,K=s=>s.replace(/./g,k1);
+const KREG=/^(EN|FR|0E|1T|5P|PT|AE|JP|KR)(?=.)|^[EFPAJK](?=\d)/; // région en tête du numéro, une fois passée par K()
 // un même numéro peut désigner une autre carte dans une autre langue : on ne garde que les lignes imprimées exactement ainsi, s'il y en a
 const inLang=(read,hits)=>{const L=langOf(read),x=hits.filter(h=>h[1]===read||L&&(h[6]||7)&BIT(L)&&loc(h[1],L)===read);return x.length?x:hits};
-async function findKey(text){
-  for(const m of text.matchAll(/([A-Z0-9]{2,6}) ?- ?([A-Z0-9]{2,6})/g))
-    for(const p of pre(m[1])){
-      if(!IDX.has(p))continue;
-      const set=await loadSet(p);
-      for(const c of[p+'-'+m[2],p+'-'+fix(m[2])]){const k=ck(c);if(set[k])return[k,c,inLang(c,set[k])]}
-    }
+let CI=null; // séries rangées par K() : RA01 et RAO1 au même endroit
+async function findKey(text,typed){ // typed : tapé à la main, donc pas de lettre collée à enlever
+  const ms=[...text.matchAll(/([A-Z0-9]{2,6}) ?- ?([A-Z0-9]{2,7})/g)].map(m=>[m[1],m[2]]);
+  // sans tiret (LOBFR001) : coupé avant une région suivie de 3 chiffres
+  for(const t of text.split(' '))if(!t.includes('-')&&t.length>6)for(let i=3;i<6;i++)if(/^(EN|FR|0E|1T|5P|PT|JP)\d{3}/.test(K(t.slice(i))))ms.push([t.slice(0,i),t.slice(i)]);
+  // d'abord tout le texte tel quel
+  for(const [a,b] of ms)if(IDX.has(a)){const set=await loadSet(a);
+    for(const c of[a+'-'+b,a+'-'+fix(b)]){const k=ck(c);if(set[k])return[k,c,inLang(c,set[k])]}}
+  // puis à un signe ressemblant près, ou avec une lettre collée devant ou derrière la série (1LOB, LOBI) : la série la plus proche d'abord ; accepté seulement si un seul de ses numéros correspond
+  if(!CI){CI=new Map;for(const p of IDX){const k=K(p);CI.set(k,[...(CI.get(k)||[]),p])}}
+  const glued=a=>typed?[]:[...(a.length>4&&CI.get(K(a.slice(1)))||[]),...[a.slice(1),a.slice(0,-1)].filter(p=>p.length>2&&IDX.has(p))]; // série de 3 signes : exacte, sinon LOBI donnerait DB1
+  for(const [a,b] of ms)for(const p of[...(CI.get(K(a))||[]),...glued(a)].sort((x,y)=>lev(x,a)-lev(y,a))){
+    const n=K(b).replace(KREG,'');if(n.length<2)continue;
+    const set=await loadSet(p),L=langOf('-'+b)||langOf('-'+fix(b)),ks=Object.keys(set).filter(k=>K(k.slice(p.length+1))===n);
+    if(ks.length===1){const h=set[ks[0]],r=h.find(x=>L&&(x[6]||7)&BIT(L)&&langOf(loc(x[1],L))===L),c=r?loc(r[1],L):ks[0];return[ks[0],c,inLang(c,h)]}}
 }
-// carte connue par son illustration : parmi SES éditions, celle dont le code ressemble le plus au texte lu (2 erreurs tolérées)
-const lev=(a,b)=>{let r=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const n=[i];
-  for(let j=1;j<=b.length;j++)n[j]=Math.min(r[j]+1,n[j-1]+1,r[j-1]+(a[i-1]!==b[j-1]));r=n}return r[b.length]};
+// carte connue par son illustration : parmi SES éditions, celle dont le code ressemble le plus au texte lu (2 erreurs tolérées, un peu plus si les signes se ressemblent)
+// en dixièmes d'erreur : 3 pour deux signes qui se ressemblent, 10 pour les autres ; il faut 6 d'avance sur l'édition suivante
+const lev=(a,b)=>{let r=[...Array(b.length+1).keys()].map(x=>10*x);for(let i=1;i<=a.length;i++){const n=[10*i];
+  for(let j=1;j<=b.length;j++)n[j]=Math.min(r[j]+10,n[j-1]+10,r[j-1]+(a[i-1]===b[j-1]?0:k1(a[i-1])===k1(b[j-1])?3:10));r=n}return r[b.length]};
 function nearCode(text,printings){ // -> [code de l'édition, ce code tel qu'il est écrit sur la carte (FR, DE…) ou '' si la langue n'est pas lisible] ou null
   const toks=text.replace(/-/g,'').split(' ').filter(x=>x.length>=5);
-  let best=9,code='',as='',tie=false;
-  for(const c of new Set(printings.map(p=>p[0]))){let d=9,w=c,amb=false; // amb : deux langues collent aussi bien au texte lu -> on ne devine pas
+  let best=99,sec=99,code='',as=''; // sec : la meilleure des AUTRES éditions
+  for(const c of new Set(printings.map(p=>p[0]))){let d=99,w=c,amb=false; // amb : deux langues collent aussi bien au texte lu -> on ne devine pas
     for(const f of new Set([c,...['FR','DE','IT','SP','PT','JP','KR'].map(r=>c.replace('-EN','-'+r)),c.replace(/-E(?=\d)/,'-F')]))
       for(const k of toks){const x=lev(f.replace('-',''),k);if(x<d){d=x;w=f;amb=false}else if(x===d&&f!==w)amb=true}
-    if(d<best){best=d;code=c;as=amb?'':w;tie=false}else if(d===best&&ck(c)!==ck(code))tie=true}
-  return best<=2&&!tie?[code,as]:null;
+    const o=ck(c)!==ck(code);if(d<best){if(o)sec=best;best=d;code=c;as=amb?'':w}else if(o&&d<sec)sec=d}
+  return best<=24&&sec-best>=6?[code,as]:null;
 }
-console.assert(nearCode('LOBFR001',[['LOB-EN001']])[1]==='LOB-FR001'&&nearCode('LOB001',[['LOB-EN001']])[1]===''&&nearCode('LOBEN001',[['LOB-EN001']])[1]==='LOB-EN001','nearCode');
+console.assert(nearCode('LOBFR001',[['LOB-EN001']])[1]==='LOB-FR001'&&nearCode('LOB001',[['LOB-EN001']])[1]===''&&nearCode('LOBEN001',[['LOB-EN001']])[1]==='LOB-EN001'&&nearCode('L0BFROO1',[['LOB-EN001'],['LOB-EN007']])[0]==='LOB-EN001'&&!nearCode('LOBFR0X1',[['LOB-EN011'],['LOB-EN021']]),'nearCode');
 
 // Le téléphone peut tuer ou geler le lecteur (veille, mémoire) : sans réponse en 6 s, on continue sans lui et on en relance un
 let ocrKo=0,ocrT=0; // échecs de suite, heure du dernier lancement
@@ -311,36 +338,49 @@ function startOCR(k=0){ // k : nombre de relances ; un chargement figé (vu sur 
     .catch(e=>{$('read').textContent='Lecture du matricule indisponible ('+(e&&e.message||e)+') : reconnaissance par l\'illustration seule.'});
 }
 
+let wNext=0; // heure à partir de laquelle la recherche large peut resservir : elle prend au plus un cinquième du temps, et presque rien sur un téléphone lent
 async function tick(){
   const src=window.__testFrame||(v.videoWidth?v:null); // __testFrame : image fixe pour les essais sans caméra
-  if(busy||$('ask').open||tab!=='scan'||!IDX||!src||document.activeElement===$('manC')&&$('manC').value)return; // pas de fenêtre pendant qu'on tape un matricule
+  if(busy||!IDX||!src||taken())return;
   busy=true;
   try{
     const W=src.videoWidth||src.width,H=src.videoHeight||src.height,g=cardRect(W,H);
     // 1) illustration : top = carte la plus ressemblante, img = la même si la ressemblance est nette
-    let top=0,img=0,dist='';
-    if(HDB&&(MODE==='all'||!worker)){const t0=performance.now();integral(src,g); // « Matricule seul » : on ne regarde pas l'illustration, sauf tant que la lecture n'est pas prête
-      JIT.forEach(([s,ox,oy],j)=>hashAt(MX+(CW-CW*s)/2+ox*CW,MY+(CH-CH*s)/2+oy*CH,CW*s,CH*s,HASH,j*8));
-      const [id,d,d2]=matchImg();top=id;topN=id===topId?topN+1:1;topId=id;if(d<=TD&&d2-d>=(topN>3?TM2:TM))img=id;dist=' ('+d+'/'+d2+', '+Math.round(performance.now()-t0)+' ms)'}
+    // « Matricule seul » : pas de recherche dans toute la base, sauf tant que la lecture n'est pas prête ; l'image est seulement gardée pour comparer la carte du matricule
+    const art=!!HDB,all=art&&(MODE==='all'||!worker),pId=topId,pN=topN;let top=0,img=0,dist='',skip=false;HN=0;
+    const look=(a,z,lim)=>{const t0=performance.now();hashWin(a,z);const [id,d,d2]=matchImg(a,z),ms=Math.round(performance.now()-t0);
+      top=topId=id;topN=id===pId?pN+1:1;if(d<=lim&&d2-d>=(!a&&topN>3?TM2:TM))img=id;dist=' ('+d+'/'+d2+(a?', recherche large':'')+', '+ms+' ms)';return ms};
+    if(art)integral(src,g);
+    if(all)look(0,NEAR,TD);
     // 2) code : bande sous l'illustration, côté droit (cadre jaune)
     const sx=g.x+g.w*.40,sy=g.y+g.h*.67,sw=g.w*.58,sh=g.h*.12,k=Math.max(1,Math.min(3,900/sw));
     cv.width=sw*k;cv.height=sh*k;ctx.drawImage(src,sx,sy,sw,sh,0,0,cv.width,cv.height);
     const text=await readCode(); // '' tant que la lecture n'est pas prête : l'illustration seule
     const t=text.toUpperCase().replace(/[^A-Z0-9\- ]+/g,' ').trim(),hit=await findKey(t);
-    const ids=hit?hit[2].map(e=>e[5]):[],card=img?await loadCard(img):null,now=Date.now();
+    const ids=hit?hit[2].map(e=>e[5]):[],now=Date.now();
+    if(art&&!HN&&(hit||lock))hashWin(0,NEAR);
+    // who = la carte nommée par le code, si l'illustration est d'accord (assez proche, ou la plus ressemblante) ; dc = sa distance
+    const sure=()=>{const [d,i]=ids.map(i=>[distOf(i),i]).sort((a,b)=>a[0]-b[0])[0]||[999,0];
+      return[!hit||img&&!ids.includes(img)?0:d<=(HN>NEAR?DCW:DC)?i:ids.includes(top)?top:0,d]};
+    let [who,dc]=sure();
+    // rien de reconnu près du centre : on cherche plus loin dans la même image, sauf si c'est la carte déjà traitée qui est encore là
+    if(all&&!img&&!who&&distOf(lock)>DL){if(now<wNext)skip=wNext-now<2500;else{const ms=look(NEAR,JIT.length,WD);wNext=now+ms*(ms>600?30:5);[who,dc]=sure()}}
+    const card=img?await loadCard(img):null;
     $('read').textContent='Lu : '+(t.slice(0,30)||'—')+(hit?' → '+hit[1]:'')+' · image : '+(card?card[0]:'—')+dist;
-    if(lock&&(img===lock||ids.includes(lock)))lockSeen=now;else if(lock&&now-lockSeen>1200)lock=0;
-    if(hit&&hit[0]===lastKey)seen++;else{lastKey=hit?hit[0]:'';seen=hit?1:0}
-    if(img&&cand&&cand.id===img)cand.n++;else cand=img?{id:img,n:1,since:now}:null;
+    if(taken())return; // l'écran a pu changer pendant la lecture
+    if(lock&&(img===lock||ids.includes(lock)||distOf(lock)<=DL))lockSeen=now;else if(lock&&now-lockSeen>1200)lock=0;
+    const m=$('msg').textContent;if(lock?m===msgNow():m===DEJA)say(lock?DEJA:msgNow()); // ne remplace que ces deux messages : une alerte reste affichée
+    const hk=hit?hit[0]+'|'+[...new Set(ids)].sort():'';if(hit&&hk===lastKey)seen++;else{lastKey=hk;seen=hit?1:0}
+    if(img&&cand&&cand.id===img)cand.n++;else if(img||!skip)cand=img?{id:img,n:1,since:now}:null; // skip : la recherche large n'a pas tourné cette fois, on n'en conclut rien
     // a) le code lu et l'illustration désignent la même carte : validé tout de suite
-    if(hit&&ids.includes(top)){if(top!==lock){setLock(top);await found(hit[1],hit[2].filter(e=>e[5]===top))}}
-    // b) code seul (illustration non reconnue) : il faut le lire deux fois de suite
-    else if(hit&&!img){if(seen>=2&&!ids.includes(lock)){setLock(ids[0]);await found(hit[1],hit[2])}}
+    if(who){if(who!==lock&&await found(hit[1],hit[2].filter(e=>e[5]===who),taken))setLock(who)}
+    // b) code seul : lu 4 fois de suite si l'illustration ne le confirme pas, 2 fois si on ne peut pas comparer (carte sans empreinte, ou « Matricule seul » : la carte n'est pas forcément dans le cadre)
+    else if(hit&&!img){if(seen>=(dc===999||MODE==='code'?2:4)&&!ids.includes(lock)&&await found(hit[1],hit[2],taken))setLock(ids[0])}
     // c) illustration nette, vue deux fois de suite : la carte est connue ; le code, s'il se lit, ne sert qu'à pré-choisir l'extension
     else if(card&&cand.n>=2&&img!==lock){
       const near=nearCode(t,card[1]),lg=langOf(t)||lgOf(card),eds=edsOf(card,img);
       if(near){setLock(img);ask(card[0],eds,langOf(near[1])||ONLY[eds.find(x=>x[1]===near[0])[6]],near[0])}
-      else if(now-cand.since>1500){setLock(img); // code illisible (lumière, reflet), ou code d'une autre carte : on demande
+      else if(now-cand.since>(worker?2400:1500)){setLock(img); // code illisible (lumière, reflet), ou code d'une autre carte : on demande ; plus tôt si le lecteur n'est pas là, il n'y a rien à attendre
         hit?ask('Code '+hit[1]+' ou image « '+card[0]+' » : quelle carte ?',[...hit[2],...eds],lg):ask(card[0],eds,lg)}
     }
   }catch(e){$('read').textContent='Erreur de lecture : '+e.message}
@@ -348,12 +388,15 @@ async function tick(){
 }
 
 // ---------- carte reconnue : une fenêtre par-dessus la vidéo, un seul geste pour l'ajouter ----------
-async function found(read,hits){
+// stop : revérifié juste avant d'ouvrir la fenêtre (scanner seulement) -> renvoie false si elle n'a pas été ouverte
+async function found(read,hits,stop){
   const L=langOf(read),en=read.replace(/-(FR|DE|IT|SP|PT)(?=.)/,'-EN').replace(/-[FGISP](?=\d)/,'-E');
+  hits=uniqP(hits,L||lastL);
   const x=hits.find(h=>h[1]===read)||hits.find(h=>h[1]===en)||hits[0],id=x[5],lg=L||ONLY[x[6]]; // l'édition dont le code est celui lu (ou son équivalent anglais)
-  if(!hits.every(h=>h[5]===id))return ask(read+' : quelle carte ?',hits,lg); // un même code pour plusieurs cartes
+  if(!hits.every(h=>h[5]===id)){ask(read+' : quelle carte ?',hits,lg);return true} // un même code pour plusieurs cartes
   const card=await loadCard(id).catch(()=>null); // toutes les extensions de la carte, celle du code lu déjà choisie
-  ask(x[0],card&&card[1].length?edsOf(card,id):hits,lg,x[1]);
+  if(stop&&stop())return false;
+  ask(x[0],card&&card[1].length?edsOf(card,id):hits,lg,x[1]);return true;
 }
 // image de la carte : petites copies rangées à côté de la page (i/<identifiant>.webp) ; absente -> on affiche sans
 const pic=(id,lazy)=>id?`<img src="i/${+id}.webp" alt="" width="120" height="175"${lazy?' loading="lazy"':''} onerror="this.hidden=true">`:'';
@@ -361,29 +404,36 @@ const langOpts=sel=>Object.entries(LANGS).map(([k,n])=>`<option value="${k}"${k=
 // o : [[nom, code, rareté, prix bas, prix haut, id carte], …] ; lg : langue lue sur la carte ('' = pas lue) ; sel : code de l'extension lu sur la carte ('' = pas lu).
 // Une seule carte (reconnue par son illustration) : on choisit sa langue et son extension, puis toucher une rareté l'ajoute. Le prix est celui de l'extension + rareté.
 function ask(title,o,lg,sel=''){
-  const A=$('ask'),same1=o.every(x=>x[5]===o[0][5]);let e=lastE;
+  const A=$('ask'),same1=o.every(x=>x[5]===o[0][5]);let e=lastE,ext='';
+  // langue pas lue : celle de l'extension choisie à côté du champ de saisie, sinon celle de la dernière carte ajoutée, sinon le français (si la carte existe dans cette langue)
+  const xl=langOf(EXT+'001'),L0=lg||[xl,lastL,'FR'].find(l=>l&&o.some(x=>(!sel||x[1]===sel)&&(x[6]||7)&BIT(l)))||lastL;
+  // code pas lu : si un seul matricule de la carte est de l'extension choisie, il est pré-choisi
+  if(!sel&&same1&&EXT&&(!xl||xl===L0)){const x=o.filter(x=>(x[6]||7)&BIT(L0)&&(cut(loc(x[1],L0))||[])[0]===EXT);if(new Set(x.map(x=>loc(x[1],L0))).size===1){sel=x[0][1];ext=loc(sel,L0)}}
   o=[...o].sort((a,b)=>(same1&&(a[1]>b[1])-(a[1]<b[1]))||RANK.indexOf(a[2])-RANK.indexOf(b[2])); // par extension, puis de la moins rare à la plus rare
   if(!A.open)try{navigator.vibrate(80)}catch(_){}
   A.innerHTML=`<header>${same1?pic(o[0][5]):''}<span><b>${esc(title)}</b><label class="inbox">Ranger dans<select id="aB">${boxOpts(cur)}</select></label></span></header>
 <div><div class="lab"><span>État</span><b id="aE"></b></div><div class="chips">${[5,4,3,2,1].map(n=>`<button data-e="${n}" aria-label="${n} sur 5, ${ETAT[n]}">${n}</button>`).join('')}</div></div>
-<label class="lab">Langue<select id="aL">${langOpts(lg||lastL)}</select></label><small id="aN" style="display:block"></small>
-<div id="aSL"><label class="lab">Extension<select id="aS"></select></label><small style="display:block">Matricule imprimé sous l'illustration, à droite.</small></div>
+<label class="lab">Langue<select id="aL">${langOpts(L0)}</select></label><small id="aN" style="display:block"></small>
+<div id="aSL"><label class="lab">Extension<select id="aS"></select></label><small id="aT" style="display:block"></small></div>
 <div class="opts" id="aO"></div>
 ${same1?`<details id="aM"><summary>Rareté ou version absente (Overframe, Grand Master…)</summary><label class="lab">Matricule<input id="aC" type="search" style="max-width:180px" maxlength="14" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><label class="lab">Rareté<select id="aR">${RARS.map(r=>`<option>${esc(r)}</option>`).join('')}${OTHER}</select></label><button data-n>Ajouter cette version</button></details>`:''}
 <button data-x>Ignorer cette carte</button>`;
   const chip=()=>{for(const b of A.querySelectorAll('[data-e]'))b.setAttribute('aria-pressed',+b.dataset.e===e);$('aE').textContent=e+' – '+ETAT[e]};chip();
   // seulement les éditions sorties dans la langue choisie, avec leur matricule dans cette langue ; une extension choisie -> seulement ses raretés
-  const draw=()=>{const l=$('aL').value,inL=o.filter(x=>(x[6]||7)&BIT(l)),vl=inL.length?inL:o,codes=same1?[...new Set(vl.map(x=>x[1]))]:[];
-    if(sel&&!codes.includes(sel)){const was=o.find(x=>x[1]===sel),to=was&&vl.find(x=>pkey(x)===pkey(was));sel=to?to[1]:''} // même extension dans la nouvelle langue (LOB-001 en anglais, LDD-F001 en français)
+  // tout se compare par matricule imprimé (at) ; chaque ligne garde son code et sa clé de prix
+  const draw=()=>{const l=$('aL').value,at=c=>loc(c,l),inL=o.filter(x=>(x[6]||7)&BIT(l)),vl=uniqP(inL.length?inL:o,l),codes=same1?[...new Map(vl.map(x=>[at(x[1]),x[1]])).values()]:[];
+    if(sel&&codes.some(c=>at(c)===at(sel)))sel=codes.find(c=>at(c)===at(sel));
+    else if(sel){const was=o.find(x=>x[1]===sel),to=was&&vl.find(x=>pkey(x)===pkey(was));sel=to?codes.find(c=>at(c)===at(to[1])):''} // même extension dans la nouvelle langue (LOB-001 en anglais, LDD-F001 en français)
     $('aSL').hidden=codes.length<2;
     $('aS').innerHTML=`<option value="">Toutes (${codes.length})</option>`+codes.map(c=>`<option value="${esc(c)}"${c===sel?' selected':''}>${esc(loc(c,l))}</option>`).join('');
-    const vis=vl.filter(x=>!sel||x[1]===sel),nt=!inL.length?'Aucune édition connue dans cette langue : voici toutes les autres.':vis.some(x=>x[3])?[noteL(l),vis.some(x=>x[8]===1&&x[3])&&EST,vis.some(x=>x[8]===2&&x[3])&&VER].filter(Boolean).join(' '):'Pas de prix connu pour cette version.';
+    $('aT').textContent=ext&&sel&&at(sel)===ext?EXT+' : l\'extension choisie pour taper tes numéros. Pas la bonne ? Change-la ici.':'Matricule imprimé sous l\'illustration, à droite.';
+    const vis=vl.filter(x=>!sel||at(x[1])===at(sel)),nt=!inL.length?'Aucune édition connue dans cette langue : voici toutes les autres.':vis.some(x=>x[3])?[noteL(l),vis.some(x=>x[8]===1&&x[3])&&EST,vis.some(x=>x[8]===2&&x[3])&&VER].filter(Boolean).join(' '):'Pas de prix connu pour cette version.';
     $('aN').textContent=nt;$('aN').hidden=!nt;
     const lab=x=>esc((same1?'':x[0]+' · ')+loc(x[1],l)+' · '+x[2]);
     $('aO').innerHTML=vis.length===1?`<button class="go" data-o="${o.indexOf(vis[0])}">Ajouter · ${lab(vis[0])} · ${cost(vis[0])}</button>`
       :vis.map(x=>`<button data-o="${o.indexOf(x)}">${same1?'':pic(x[5],1)}<span>${lab(x)}</span><span>${cost(x)}</span></button>`).join('')};
   draw();
-  A.onchange=ev=>{const t=ev.target;if(t.id==='aB')return setBox(ev);if(t.id==='aS')sel=t.value;else if(t.id==='aL'){lastL=t.value;lsSet('ygo-lang2',lastL)}else return;draw()};
+  A.onchange=ev=>{const t=ev.target;if(t.id==='aB')return setBox(ev);if(t.id==='aS')sel=t.value;else if(t.id!=='aL')return;draw()};
   if(same1)$('aM').ontoggle=()=>{if(!$('aM').open)return;const c1=sel||(new Set(o.map(x=>x[1])).size===1?o[0][1]:'');if(!$('aC').value&&c1)$('aC').value=loc(c1,$('aL').value);$('aM').scrollIntoView({block:'end'})};
   A.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;
     if(b.dataset.e){e=+b.dataset.e;return chip()}
@@ -392,8 +442,10 @@ ${same1?`<details id="aM"><summary>Rareté ou version absente (Overframe, Grand 
       const rb=baseR(r),bx=o.find(x=>x[2]===rb&&x[3]&&(x[1]===c||loc(x[1],l)===c)); // même matricule, rareté de base : son prix, donc une estimation
       if(!o.some(x=>x[2]===r&&(x[1]===c||loc(x[1],l)===c))&&bx)x=[bx[0],bx[1],r,bx[3],bx[4],bx[5],bx[6],pkey(bx),1];
       const m=o.filter(x=>(x[2]===r||x[2]===rb)&&x[3]).sort((a,b)=>a[3]-b[3]),v=m.length?m[m.length>>1][3]:0; // même rareté ailleurs : prix estimé
-      x=x||o.find(x=>x[2]===r&&(x[1]===c||loc(x[1],l)===c))||[o[0][0],c,r,v,v,o[0][5],7,0,1]}
-    if(x){lastE=e;lsSet('ygo-etat',e);add(x,e,$('aL').value);autoFile()}
+      x=x||uniqP(o,l).find(x=>x[2]===r&&(x[1]===c||loc(x[1],l)===c))||[o[0][0],c,r,v,v,o[0][5],7,0,1]}
+    if(x){lastE=e;lsSet('ygo-etat',e);const l=$('aL').value;
+      if(l!==lg||l==='FR'){lastL=l;lsSet('ygo-lang2',l)} // langue choisie à la main, ou français : une carte japonaise lue toute seule ne change rien pour les françaises qui suivent
+      add(x,e,l);autoFile()}
     A.close()};
   A.onclose=()=>{lockSeen=Date.now()}; // aussi quand on ferme avec Retour / Échap
   if(!A.open)A.showModal();
@@ -421,7 +473,7 @@ const setOffs=s=>lsSet('ygo-exts-off',JSON.stringify([...s]));
 let EXTS=new Map;
 function fillExt(){
   const off=offs();EXTS=new Map;for(const it of list){const x=cut(loc(it.s,it.l));if(x&&!EXTS.has(x[0])&&!off.has(x[0]))EXTS.set(x[0],x[1])} // la plus récemment scannée en premier
-  for(const [p,n] of Object.entries(extras()))if(!EXTS.has(p))EXTS.set(p,n);
+  for(const p of Object.keys(extras()))if(!EXTS.has(p))EXTS.set(p,0); // 0 : nombre de chiffres pas encore connu, voir fullCode
   if(!EXTS.has(EXT))EXT='';
   $('manX').innerHTML='<option value="">Extension…</option>'+[...EXTS.keys()].map(p=>`<option value="${esc(p)}"${p===EXT?' selected':''}>${esc(p)}</option>`).join('')+'<option value="+">＋ Autre…</option>'+(EXT?`<option value="-">✕ Retirer ${esc(EXT)} du menu</option>`:'');
   $('manC').placeholder=EXT?'ex. '+'1'.padStart(EXTS.get(EXT),'0'):'LOB-FR001 ou Magicien Sombre';$('manC').inputMode=EXT?'numeric':'text';
@@ -433,25 +485,33 @@ $('manX').onchange=()=>{let p=$('manX').value;
     if(p&&IDX&&!IDX.has(p.split('-')[0])&&!confirm('Aucune série « '+p.split('-')[0]+' » connue : faute de frappe ? OK pour la garder quand même.'))p='';
     if(p){const x=extras(),o=offs();x[p]=EXTS.get(p)||3;lsSet('ygo-exts',JSON.stringify(x));if(o.delete(p))setOffs(o)}else p=EXT}
   EXT=p;lsSet('ygo-ext',EXT);fillExt();if(EXT)$('manC').focus()};
+// numéro seul avec une extension choisie : « 1 » avec LOB-FR -> LOB-FR001, « 1 » avec LB- -> LB-01. Le nombre de chiffres vient du fichier de la série ;
+// d'abord tel qu'il est tapé : DR2-FR a un 14 et un 014
+async function fullCode(raw){
+  const m=raw.match(/^([A-Z]?)0*(\d{1,4})$/i);if(!EXT||!m)return raw;
+  const w=raw.length-m[1].length,n=EXTS.get(EXT),f=k=>EXT+m[1].toUpperCase()+m[2].padStart(k,'0'),p=EXT.split('-')[0],set=IDX.has(p)?await loadSet(p):{};
+  return f([w,n,3,2,1,4].find(k=>k&&set[ck(f(k))])||n||3);
+}
 $('man').onsubmit=async ev=>{ev.preventDefault();
-  let raw=$('manC').value.trim().slice(0,60);
-  if(EXT&&/^[A-Z]?\d{1,4}$/i.test(raw))raw=EXT+raw.toUpperCase().replace(/\d+$/,d=>d.padStart(EXTS.get(EXT)||3,'0')); // « 1 » avec LOB-FR -> LOB-FR001
-  const t=raw.toUpperCase().replace(/[^A-Z0-9-]/g,'');if(!raw)return;$('manC').blur();
+  let raw=$('manC').value.trim().slice(0,60);if(!raw)return;$('manC').blur();
   if(!IDX)return $('manM').textContent='Chargement en cours, réessaie dans un instant.';
   // sans tiret (LOBFR001) : on essaie chaque coupure possible, seuls les vrais sets répondent
-  $('manM').textContent='Recherche…';
+  $('manM').textContent='Recherche…';manBusy=true;
   try{
-    const hit=/\d/.test(t)?await findKey(t.includes('-')?t:[2,3,4,5,6].map(i=>t.slice(0,i)+'-'+t.slice(i)).join(' ')):null,cs=hit?[]:await byWords(raw);
+    raw=await fullCode(raw);const t=raw.toUpperCase().replace(/[^A-Z0-9-]/g,'');
+    const hit=/\d/.test(t)?await findKey(t.includes('-')?t:[2,3,4,5,6].map(i=>t.slice(0,i)+'-'+t.slice(i)).join(' '),1):null,cs=hit?[]:await byWords(raw);
     if(!hit&&!cs.length)return $('manM').textContent='« '+raw+' » introuvable. Vérifie le matricule (sous l\'illustration, à droite), ou tape une partie du nom.';
     $('manM').textContent='';$('manC').value='';
     if(hit)await found(hit[1],hit[2]);else if(cs.length===1)await openCard(cs[0][0]);else pick(cs.length>40?cs.length+' cartes : les 40 premières':cs.length+' cartes',cs.slice(0,40));
     if(EXT&&$('ask').open)$('ask').addEventListener('close',()=>$('manC').focus(),{once:true}); // une extension choisie : on enchaîne, prêt pour le numéro suivant
-  }catch(e){$('manM').textContent='Connexion impossible, réessaie.'}};
+  }catch(e){$('manM').textContent='Connexion impossible, réessaie.'}finally{manBusy=false}};
 let toastT,lastAdd=null;
 function add(x,e,l){
   const [n,s,r,lo,hi,id]=x,p=x[7];
   let it=list.find(x=>same(x,{id,s,r,e,b:cur,l}));
-  if(it){it.q++;list.splice(list.indexOf(it),1)}else it={k:uid(),n,s,r,lo,hi,q:1,id,e,b:cur,l,...(p?{p}:{})};
+  if(it){it.q++;list.splice(list.indexOf(it),1);
+    if(it.s!==s){Object.assign(it,{s,lo,hi});if(p)it.p=p;else delete it.p}} // ancienne ligne rangée sous l'autre code du même matricule : elle prend le bon prix
+  else it={k:uid(),n,s,r,lo,hi,q:1,id,e,b:cur,l,...(p?{p}:{})};
   list.unshift(it);lastAdd=it;sess.n++;sess.v+=lo; // la dernière scannée toujours en tête
   // confirmation sur la vidéo, là où on regarde : image de la carte comprise, ce qui a été ajouté, et de quoi se raviser
   $('toast').innerHTML=`${pic(id)}<span><b>✓ ${esc(n)}</b><small>${esc(loc(s,l))} · ${esc(r)} · état ${e}/5 · ${price(lo,hi,x[8]===1?1:0)}</small></span><button>Annuler</button>`;
@@ -607,10 +667,11 @@ $('selTo').onchange=()=>{let b=$('selTo').value;if(b==='+')b=newBox();if(!b)retu
 // ---------- fiche d'une carte : tout se corrige ici ----------
 // Cardmarket : son pare-feu bloque les liens directs vers un produit et sa recherche ignore les matricules. On cherche donc le nom
 // anglais de la carte (celui des produits Cardmarket) dans l'extension Cardmarket de sa série (d/_index.json « x ») : il reste à toucher la rareté.
-const cmUrl=(n,s)=>{const x=XP[s.split('-')[0]];return 'https://www.cardmarket.com/fr/YuGiOh/Products/Search?searchString='+encodeURIComponent(n)+(x?'&idExpansion='+x:'')};
-const cmLink=it=>`<a class="btn cm" target="_blank" rel="noopener" href="${esc(cmUrl(it.n,it.s))}">Voir sur Cardmarket</a>`;
+// k = clé de prix (keyOf), pas le matricule : LDD-F001 y est rangée sous LOB, et SDP n'est pas la même série en français et en anglais.
+const cmUrl=(n,k)=>{const x=XP[k.split(/[-|]/)[0]];return 'https://www.cardmarket.com/fr/YuGiOh/Products/Search?searchString='+encodeURIComponent(n)+(x?'&idExpansion='+x:'')};
+const cmLink=it=>`<a class="btn cm" target="_blank" rel="noopener" href="${esc(cmUrl(it.n,keyOf(it)))}">Voir sur Cardmarket</a>`;
 const cmHint=it=>`<small style="display:block">Sur Cardmarket, touche la version « ${esc(it.r)} », puis règle la langue et l'état.</small>`;
-const cmEn=(root,it)=>names().then(L=>{const x=L.find(x=>x[0]===it.id),a=root.querySelector('.cm');if(x&&a)a.href=cmUrl(x[2]||x[1],it.s)}).catch(()=>{}); // en attendant : le nom affiché
+const cmEn=(root,it)=>names().then(L=>{const x=L.find(x=>x[0]===it.id),a=root.querySelector('.cm');if(x&&a)a.href=cmUrl(x[2]||x[1],keyOf(it))}).catch(()=>{}); // en attendant : le nom affiché
 console.assert(cmUrl('Dark Magician','ZZZ-EN005').endsWith('=Dark%20Magician'),'cmUrl');
 // la carte en grand (sa miniature dans la liste, ou son image dans la fiche) : ma photo si j'en ai une, sinon l'image de la carte
 async function big(it){if(!it)return;const D=$('big'),own=it.ph?await getPh(it.k).catch(()=>null):null,u=own?URL.createObjectURL(own):'';
@@ -620,19 +681,23 @@ async function big(it){if(!it)return;const D=$('big'),own=it.ph?await getPh(it.k
   D.onclick=e=>{if(e.target===D||e.target.closest('button,img'))D.close()};D.onclose=()=>URL.revokeObjectURL(u);cmEn(D,it);D.showModal()}
 async function fiche(k){
   let it=list.find(x=>x.k===k);const F=$('fiche');if(!it)return F.close();F.dataset.k=k;
-  const card=await loadCard(it.id).catch(()=>null),all=card?card[1]:[],ok=p=>(p[4]||7)&BIT(it.l),eds=all.filter(p=>p[0]===it.s&&ok(p)); // les raretés qui existent pour ce code dans cette langue
-  if(!eds.some(p=>p[1]===it.r))eds.unshift([it.s,it.r,it.lo,it.hi,7,it.p]);
-  const codes=[...new Set([it.s,...all.filter(ok).map(p=>p[0])])].sort(); // les extensions où cette carte existe dans cette langue
+  const card=await loadCard(it.id).catch(()=>null),all=card?card[1]:[],ok=p=>(p[4]||7)&BIT(it.l),at=c=>loc(c,it.l);
+  const edAt=s=>uniqP(all.filter(p=>ok(p)&&at(p[0])===at(s)),it.l,p=>row('',p,0)),eds=edAt(it.s); // les raretés qui existent pour ce matricule imprimé dans cette langue
   const put=p=>{[it.s,it.r,it.lo,it.hi]=p;if(p[5])it.p=p[5];else delete it.p};
+  // ancienne ligne corrigée à la main : sa rareté est rangée sous l'autre code du même matricule, avec son vrai prix
+  const fit=eds.find(p=>p[1]===it.r);if(fit&&!all.some(p=>p[0]===it.s&&p[1]===it.r)){put(fit);save()}
+  const bad=!eds.length&&all.some(p=>p[0]===it.s); // édition connue, mais pas dans cette langue : un simple avis, car la base a des trous : le matricule reste affiché et choisi
+  if(!eds.some(p=>p[1]===it.r))eds.unshift([it.s,it.r,it.lo,it.hi,7,it.p]);
+  const codes=[...new Map([...all.filter(ok).map(p=>p[0]),it.s].map(c=>[at(c),c])).values()].sort(); // les extensions où cette carte existe dans cette langue
   // état du prix, comme dans la liste (isEst) ; « version incertaine » n'est écrit que dans la base ; une rareté que la base ne connaît pas pour ce code : estimé
   const ed=all.find(p=>p[0]===it.s&&p[1]===it.r),ie=isEst(it),f=!it.lo?0:ed&&ed[6]===2?2:(ie===undefined?ed?ed[6]===1:!!card:ie)?1:0;
   const own=it.ph?await getPh(it.k):null,url=own?URL.createObjectURL(own):'',s=DATES&&serie(hist(it),DATES.length);
   const others=list.filter(x=>x!==it&&it.id&&x.id===it.id);
   URL.revokeObjectURL(F.dataset.u||'');F.dataset.u=url; // l'adresse temporaire de la photo précédente ne sert plus
-  F.innerHTML=`<header><button class="zoom" data-a="big" aria-label="Voir la carte en grand">${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id)}</button><span><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))}</small><b>${price(it.lo,it.hi,f)}</b><small>${s?pct(s[t0()]?s[s.length-1]/s[t0()]-1:0)+' depuis le '+frd(DATES[t0()]):''}</small></span></header>
+  F.innerHTML=`<header><button class="zoom" data-a="big" aria-label="Voir la carte en grand">${url?`<img src="${url}" alt="Ma photo de la carte">`:pic(it.id)}</button><span><b>${esc(it.n)}</b><small>${esc(loc(it.s,it.l))}${bad?' · à vérifier':''}</small><b>${price(it.lo,it.hi,f)}</b><small>${s?pct(s[t0()]?s[s.length-1]/s[t0()]-1:0)+' depuis le '+frd(DATES[t0()]):''}</small></span></header>
 <div id="fChart" class="chart"></div>
 ${it.q>1?`<label class="lab">À modifier<select data-f="n">${Array.from({length:it.q},(_,i)=>`<option value="${i+1}">${i+1<it.q?i+1+' exemplaire'+(i?'s':'')+' sur '+it.q:'Les '+it.q+' exemplaires'}</option>`).join('')}</select></label><small style="display:block">Boîte, état, langue, extension et rareté ne changent que pour ce nombre d'exemplaires.</small>`:''}
-<label class="lab">Extension<select data-f="s">${codes.map(c=>`<option value="${esc(c)}"${c===it.s?' selected':''}>${esc(loc(c,it.l))}</option>`).join('')}</select></label>
+<label class="lab">Extension<select data-f="s">${codes.map(c=>`<option value="${esc(c)}"${c===it.s?' selected':''}>${esc(loc(c,it.l))}</option>`).join('')}</select></label>${bad?`<small style="display:block;color:var(--gold)">Je ne connais pas cette carte en ${LANGS[it.l].toLowerCase()} dans la série ${esc(it.s.split('-')[0])}. Vérifie la langue et l'extension ; si c'est bien écrit sur ta carte, laisse comme ça.</small>`:''}
 <label class="lab">Rareté<select data-f="r">${eds.map(p=>`<option${p[1]===it.r?' selected':''}>${esc(p[1])}</option>`).join('')}<optgroup label="Autres raretés">${RARS.filter(r=>!eds.some(p=>p[1]===r)).map(r=>`<option>${esc(r)}</option>`).join('')}${OTHER}</optgroup></select></label>
 <label class="lab">État<select data-f="e">${[5,4,3,2,1].map(n=>`<option value="${n}"${n===it.e?' selected':''}>${n} – ${ETAT[n]}</option>`).join('')}</select></label>
 <label class="lab">Boîte<select data-f="b">${boxOpts(it.b)}</select></label>
@@ -652,12 +717,13 @@ ${cmLink(it)}</div>${cmHint(it)}
     else if(f==='r'){const r=t.value==='*'?askR():t.value;if(!r)return fiche(it.k);
       const b=eds.find(p=>p[1]===baseR(r)),m=all.filter(p=>(p[1]===r||p[1]===baseR(r))&&p[2]).sort((x,y)=>x[2]-y[2]),v=m.length?m[m.length>>1][2]:0; // sinon : prix médian de cette rareté dans les autres éditions
       put(eds.find(p=>p[1]===r)||(b?[it.s,r,b[2],b[3],b[4],b[5]||b[0]+'|'+b[1]]:[it.s,r,v,v]))}
-    else if(f==='s'){const ps=all.filter(p=>p[0]===t.value&&ok(p)),p=ps.find(p=>p[1]===it.r)||ps[0]; // même rareté si elle existe dans cette extension
-      put(p)}
+    else if(f==='s'){const ps=edAt(t.value),p=ps.find(p=>p[1]===it.r)||ps[0]; // même rareté si elle existe dans cette extension
+      if(p)put(p)}
     else if(f==='e')it.e=+t.value;
     else if(f==='b')it.b=t.value!=='+'?t.value:newBox()||it.b;
-    else if(f==='l'){const now=all.find(p=>p[0]===it.s&&p[1]===it.r);it.l=t.value; // même extension, avec son matricule dans la nouvelle langue
-      if(now&&!ok(now)){const to=all.find(p=>ok(p)&&(p[5]||p[0]+'|'+p[1])===keyOf(it))||all.find(p=>ok(p)&&ck(p[0])&&ck(p[0])===ck(it.s));if(to)put(to)}}
+    else if(f==='l'){const now=all.find(p=>p[0]===it.s&&p[1]===it.r);it.l=t.value; // même extension, avec son matricule dans la nouvelle langue : même prix ou même numéro, la même rareté d'abord
+      if(now&&!ok(now)){const v=p=>(p[5]||p[0]+'|'+p[1])===keyOf(it)?2:ck(p[0])&&ck(p[0])===ck(it.s)?1:0,w=p=>v(p)+(p[1]===it.r?4:0);
+        const to=all.filter(p=>ok(p)&&v(p)).sort((a,b)=>w(b)-w(a))[0];if(to)put(to)}} // sinon la fiche demande de vérifier
     // l'autre édition peut être d'une série pas encore chargée : on enregistre d'abord, son dernier prix et sa courbe arrivent ensuite
     const autre=f==='s'||f==='r'||f==='l',late=autre&&(!DATES||noHist(it));if(autre&&!late)await loadHistory([it]);
     const o=done();if(late)loadHistory([o]).then(()=>{render();if(F.open&&F.dataset.k===o.k&&!noHist(o))fiche(o.k)},render)};
@@ -749,9 +815,10 @@ $('load').onchange=async e=>{
 };
 
 // ---------- onglets, caméra, démarrage ----------
-// deux façons de scanner : carte entière (illustration + matricule) ou matricule seul (lu deux fois de suite pour être sûr)
+// deux façons de scanner : carte entière (illustration + matricule) ou matricule seul (lu deux fois de suite pour être sûr, une seule si la carte est dans le cadre et que son illustration confirme)
 let MODE=lsGet('ygo-mode')==='code'?'code':'all';
-const MSG='Place la carte dans le cadre blanc : l\'illustration et le code (cadre jaune) sont analysés.';
+const MSG='Place la carte dans le cadre blanc, avec son matricule dans le cadre jaune.';
+const DEJA='Carte déjà proposée. Pour un 2e exemplaire, retire-la un instant ou tape son matricule.';
 const msgNow=()=>MODE==='code'&&worker?'Mets le matricule de la carte dans le cadre jaune.'
   :MSG+(worker?'':' Lecture du matricule en chargement : en attendant, l\'illustration suffit.');
 const modeBtns=()=>{for(const b of $('mode').children)b.setAttribute('aria-pressed',b.dataset.m===MODE)};modeBtns();
