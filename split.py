@@ -71,6 +71,9 @@ def fill(ps, cp):
     Dans l'ordre : prix médian des éditions de même rareté, sinon le même matricule dans une autre rareté, sinon l'édition la moins chère,
     sinon le prix de la carte chez YGOPRODeck (cp). Pas de clé de prix vers l'édition modèle : changer de langue doit retrouver la vraie édition."""
     priced = sorted((p for p in ps if p[2] > 0), key=lambda p: p[2])
+    # le vrai prix d'une édition japonaise (« -JP » de la base, voir ajouts.py) ne sert pas de modèle aux autres : le marché n'est pas le même.
+    # Il ne sert qu'en dernier, si même YGOPRODeck n'a pas de prix
+    priced = [p for p in priced if "-JP" not in p[0] or len(p) > 5 and p[5]] or ([] if cp else priced)
     for p in ps:
         if p[2] > 0:
             continue
@@ -88,6 +91,8 @@ assert fill([["A-FR1", "Rare", 0, 0, 2], ["A-EN1", "Super Rare", 9, 9, 1], ["B-E
              ["A-FR5", "Ultra Rare", 0, 0, 2], ["A-EN5", "Common", 1, 1, 1], ["E-JP6", "Secret Rare", 0, 0, 4, "X|Y"]], 0) == [
     ["A-FR1", "Rare", 5, 5, 2, 0, 1], ["A-EN1", "Super Rare", 9, 9, 1], ["B-EN2", "Rare", 2, 3, 1], ["C-EN3", "Rare", 5, 5, 1], ["D-EN4", "Rare", 7, 7, 1],
     ["A-FR5", "Ultra Rare", 1, 1, 2, 0, 1], ["A-EN5", "Common", 1, 1, 1], ["E-JP6", "Secret Rare", 1, 1, 4, "X|Y", 1]]
+assert fill([["Y-JP1", "Rare", 1, 1, 4], ["A-FR1", "Rare", 0, 0, 2], ["A-EN2", "Rare", 5, 5, 1]], 0)[1] == ["A-FR1", "Rare", 5, 5, 2, 0, 1]
+assert [fill([["Y-JP1", "Rare", 1, 1, 4], ["A-FR1", "Rare", 0, 0, 2]], cp)[1][2] for cp in (4, 0)] == [4, 1]
 assert fill([["B-1", "Grand Master Rare", 0, 0, 4], ["B-1", "Ultra Rare", 1, 1, 4]], 4)[0] == ["B-1", "Grand Master Rare", 0, 0, 4]
 assert fill([["B-1", "Rare", 0, 0, 7]], 4) == [["B-1", "Rare", 4, 4, 7, 0, 1]] and fill([["B-1", "Rare", 0, 0, 7]], 0) == [["B-1", "Rare", 0, 0, 7]]
 

@@ -1,7 +1,8 @@
 """Éditions que ni YGOPRODeck ni Yugipedia ne décrivent assez, écrites à la main dans ajouts.json : dans YAC1 (Original Artwork Collection,
-japonais), JP001 à JP026 et les 30 cartes manga. Chez Cardmarket, dans l'ordre des numéros de produit (V.1, V.2…), JP001 à JP010 sont : Ultra,
+japonais), JP001 à JP070 et les 30 cartes manga. Chez Cardmarket, dans l'ordre des numéros de produit (V.1, V.2…), JP001 à JP010 sont : Ultra,
 Secret, Ultra Overframe, « Starlight » (la Prismatic Secret japonaise), Grand Master numérotée de 001 à 100 (souvent un prix demandé, pas une
-vente) ; JP011 à JP025 : Ultra, Secret, « Starlight ». Les cartes manga n'ont aucun numéro imprimé : JP071 à JP100 est la suite que leur donnent les
+vente) ; JP011 à JP025 : Ultra, Secret, « Starlight » ;
+JP026 à JP070 : Super, Secret, puis selon la carte Ultimate ou Collector's, puis « Starlight ». Les cartes manga n'ont aucun numéro imprimé : JP071 à JP100 est la suite que leur donnent les
 boutiques japonaises. Seul leur dessin les fait reconnaître, et il existe en noir et blanc et en couleur : deux empreintes par carte.
 
 Une entrée d'ajouts.json : {id: carte, n: nom anglais, s: matricule, v: {rareté: n° de produit Cardmarket}, "?": [raretés dont le

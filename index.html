@@ -753,11 +753,11 @@ $('selTo').onchange=()=>{let b=$('selTo').value;const h=selHid();
 const cmUrl=(n,k)=>{const x=XP[k.split(/[-|]/)[0]];return 'https://www.cardmarket.com/fr/YuGiOh/Products/Search?searchString='+encodeURIComponent(n)+(x?'&idExpansion='+x:'')};
 const cmLink=it=>`<a class="btn cm" target="_blank" rel="noopener" href="${esc(cmUrl(it.n,keyOf(it)))}">Voir sur Cardmarket</a>`;
 // cartes manga : Cardmarket n'écrit pas « noir et blanc » ou « couleur », seulement V.1 à V.4
-// YAC1-JP001 à JP025 : l'ordre des versions chez Cardmarket, qui y nomme Starlight Rare la Prismatic Secret Rare japonaise (voir ajouts.py)
-const Y1=['Ultra Rare','Secret Rare','Ultra Rare (Overframe)','Prismatic Secret Rare','Grand Master Rare'],Y2=['Ultra Rare','Secret Rare','Prismatic Secret Rare'];
+// YAC1-JP001 à JP070 : l'ordre des versions chez Cardmarket, qui y nomme Starlight Rare la Prismatic Secret Rare japonaise (voir ajouts.py)
+const Y1=['Ultra Rare','Secret Rare','Ultra Rare (Overframe)','Prismatic Secret Rare','Grand Master Rare'],Y2=['Ultra Rare','Secret Rare','Prismatic Secret Rare'],Y3={'Super Rare':1,'Secret Rare':2,'Ultimate Rare':3,"Collector's Rare":3};
 const cmVer=(r,s='')=>{if(mgOf(r))return 'V.'+(2*mgOf(r)-(baseR(r)==='Ultra Rare'))+' - '+baseR(r);
-  const y=/^YAC1-JP0(\d\d)$/.exec(s),i=!y||y[1]>25?-1:(y[1]>10?Y2:Y1).indexOf(r);return i<0?r:'V.'+(i+1)+' - '+(r===Y2[2]?'Starlight Rare':baseR(r))};
-console.assert(cmVer(Y1[2],'YAC1-JP010')==='V.3 - Ultra Rare'&&cmVer(Y2[2],'YAC1-JP011')==='V.3 - Starlight Rare'&&cmVer('Secret Rare','YAC1-JP026')==='Secret Rare','cmVer YAC1');
+  const y=/^YAC1-JP0(\d\d)$/.exec(s),n=y?+y[1]:0,i=n>70?0:n>25?Y3[r]||(r===Y2[2]?[49,56,57,62,63].includes(n)?4:3:0):n?(n>10?Y2:Y1).indexOf(r)+1:0;return !i?r:'V.'+i+' - '+(r===Y2[2]?'Starlight Rare':baseR(r))};
+console.assert(cmVer(Y1[2],'YAC1-JP010')==='V.3 - Ultra Rare'&&cmVer(Y2[2],'YAC1-JP011')==='V.3 - Starlight Rare'&&cmVer('Secret Rare','YAC1-JP026')==='V.2 - Secret Rare'&&cmVer(Y2[2],'YAC1-JP049')==='V.4 - Starlight Rare'&&cmVer(Y2[2],'YAC1-JP050')==='V.3 - Starlight Rare'&&cmVer('Secret Rare','LOB-EN001')==='Secret Rare','cmVer YAC1');
 console.assert(cmVer('Ultra Rare (Manga noir et blanc)')==='V.1 - Ultra Rare'&&cmVer('Secret Rare (Manga couleur)')==='V.4 - Secret Rare'&&cmVer('Rare')==='Rare','cmVer');
 const cmHint=it=>`<small style="display:block">Sur Cardmarket, touche la version « ${esc(cmVer(it.r,it.s))} », puis règle la langue et l'état.</small>`;
 const cmEn=(root,it)=>names().then(L=>{const x=L.find(x=>x[0]===it.id),a=root.querySelector('.cm');if(x&&a)a.href=cmUrl((x[2]||x[1]).replace(/ \((Normal|original|card)\)$| the Darkest Destructor$/,''),keyOf(it))}).catch(()=>{}); // en attendant : le nom affiché ; sans la précision que Yugipedia ajoute à certains noms, ni la fin que Cardmarket traduit autrement

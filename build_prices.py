@@ -186,7 +186,7 @@ for c in ygo:
             priced += lo > 0
     cards.append([c["id"], c["name"], float(c["card_prices"][0]["cardmarket_price"] or 0), out, fr.get(c["id"], "")])
 
-# éditions absentes de YGOPRODeck, avec leur produit Cardmarket choisi à la main (YAC1 : JP001 à JP026 et cartes manga, voir ajouts.py)
+# éditions absentes de YGOPRODeck, avec leur produit Cardmarket choisi à la main (YAC1, voir ajouts.py)
 par_id, par_nom, ou = {c[0]: c for c in cards}, {c[1]: c for c in reversed(cards)}, {p["idProduct"]: p["idExpansion"] for p in prod}
 neuves = []  # cartes que YGOPRODeck ne connaît pas (t et a dans ajouts.json)
 for a in json.load(open(os.path.join(HERE, "ajouts.json"), encoding="utf-8")):
